@@ -1,5 +1,5 @@
 import { Link, router, usePage } from '@inertiajs/react';
-import { BarChart3, BellRing, Bike, Building2, CalendarCheck, Car, ClipboardList, HandCoins, IndianRupee, LayoutDashboard, LogOut, Menu, Package, Radar, ReceiptText, Route, Settings, Store, Tags, Truck, UserRoundPlus, Wrench } from 'lucide-react';
+import { BarChart3, BellRing, Bike, Building2, CalendarCheck, Car, ClipboardList, HandCoins, IndianRupee, LayoutDashboard, LogOut, Menu, Package, Radar, ReceiptText, ShoppingBag, Route, Settings, Store, Tags, Truck, UserRoundPlus, Wrench } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { NewBookingAlerts, PushSubscribeButton } from '@/components/new-booking-alerts';
 import { Flash, Logo } from '@/components/rideflow-ui';
@@ -29,6 +29,7 @@ export default function PanelLayout({ children }: { children: ReactNode }) {
             { href: '/admin/job-cards', label: 'Job Cards', icon: ClipboardList },
             { href: '/admin/spare-parts', label: 'Spare Parts', icon: Package },
             { href: '/admin/part-sales', label: 'Part Sales', icon: ReceiptText },
+            { href: '/admin/part-orders', label: 'Part Orders', icon: ShoppingBag },
             { href: '/admin/marketplace', label: 'Marketplace', icon: HandCoins },
             { href: '/admin/earnings', label: 'Earnings & Payouts', icon: IndianRupee },
             { href: '/admin/reports', label: 'Reports', icon: BarChart3 },
@@ -49,6 +50,7 @@ export default function PanelLayout({ children }: { children: ReactNode }) {
             { href: '/panel/job-cards', label: 'Job Cards', icon: ClipboardList },
             { href: '/panel/spare-parts', label: 'Spare Parts', icon: Package },
             { href: '/panel/part-sales', label: 'Part Sales', icon: ReceiptText },
+            { href: '/panel/part-orders', label: 'Part Orders', icon: ShoppingBag },
             { href: '/panel/bikes?vehicle_type=bike', label: 'My Bikes', icon: Bike },
             { href: '/panel/bikes?vehicle_type=car', label: 'My Cars', icon: Car },
             { href: '/panel/stores', label: 'My Stores', icon: Store },

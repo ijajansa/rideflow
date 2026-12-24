@@ -100,6 +100,24 @@ class ReportsService {
             $aging[$age < 24 ? 'under_1_day' : ($age < 72 ? '1_to_3_days' : ($age < 168 ? '3_to_7_days' : 'over_7_days'))]++;
         }
 
+        // Phase 11 parts shop (same store scope + range, by order date).
+        $shop = PartsShopService::income($storeIds, $from, $to);
+        $shopByStatus = \App\Models\PartOrder::query()
+            ->when($storeIds !== null, fn($q) => $q->whereIn('store_id', $storeIds))
+            ->whereBetween('created_at', [$from, $to])
+            ->selectRaw('status, COUNT(*) as orders, SUM(total) as gmv')
+            ->groupBy('status')->get()
+            ->map(fn($r) => ['label' => ucwords(str_replace('_', ' ', $r->status)),
+                'orders' => (int) $r->orders, 'gmv' => round((float) $r->gmv, 2)])->all();
+        $topParts = \App\Models\PartOrderItem::query()
+            ->join('part_orders', 'part_orders.id', '=', 'part_order_items.part_order_id')
+            ->when($storeIds !== null, fn($q) => $q->whereIn('part_orders.store_id', $storeIds))
+            ->whereIn('part_orders.status', \App\Models\PartOrder::EARNING_STATUSES)
+            ->whereBetween('part_orders.created_at', [$from, $to])
+            ->selectRaw('name_snapshot as label, SUM(qty) as qty, SUM(line_total) as gmv')
+            ->groupBy('name_snapshot')->orderByDesc('gmv')->limit(8)->get()
+            ->map(fn($r) => ['label' => $r->label, 'qty' => (int) $r->qty, 'gmv' => round((float) $r->gmv, 2)])->all();
+
         $gps = GpsAlert::query()->when($storeIds !== null, fn($q) => $q->whereIn('store_id', $storeIds))
             ->whereBetween('created_at', [$from, $to])->get();
 
@@ -125,6 +143,11 @@ class ReportsService {
                 'cancellation_charges' => round((float) $cancelled->sum('cancellation_charge'), 2),
                 'cancellation_refunds' => round((float) $cancelled->sum('refund_amount'), 2),
                 'pending_verification' => $pending->count(),
+                'parts_shop_orders' => $shop['orders'],
+                'parts_shop_income' => $shop['income'],
+                'parts_shop_gst' => $shop['gst_collected'],
+                'parts_shop_gmv' => $shop['gmv'],
+                'total_revenue' => round($earning->sum(fn($b) => self::gross($b)) + $shop['income'], 2),
                 'gps_alerts' => $gps->count(),
                 'gps_alerts_open' => $gps->whereNull('acknowledged_at')->count(),
             ],
@@ -133,6 +156,8 @@ class ReportsService {
             'by_store' => $by($all, fn($b) => [$b->store_id, ($b->store?->name ?? 'Store').' · '.($b->store?->city ?? '')]),
             'by_category' => $by($all, fn($b) => [$b->bike?->category_id ?? 0, $b->bike?->category?->name ?? 'Category']),
             'by_vehicle_type' => $by($all, fn($b) => [$b->vehicle_type ?? 'bike', ($b->vehicle_type ?? 'bike') === 'car' ? 'Cars' : 'Bikes']),
+            'parts_shop_by_status' => $shopByStatus,
+            'top_parts' => $topParts,
             'revenue_trend' => $trend,
             'utilisation' => array_slice($utilisation, 0, 15),
             'top_bikes' => $topBikes,
@@ -176,8 +201,12 @@ class ReportsService {
             'utilisation' => ['rideflow-bike-utilisation.csv', $csv(['Bike','Registration','Store','City','Category','Bookings','Booked hours','Utilisation %','Revenue (INR)'],
                 array_map(fn($r) => [$r['bike'], $r['registration'], $r['store'], $r['city'], $r['category'], $r['bookings'], $r['booked_hours'], $r['utilisation_percent'], $r['revenue']], $hub['utilisation']))],
             'summary' => ['rideflow-reports-summary.csv', $csv(['Section','Label','Bookings','Gross (INR)'],
-                collect(['by_status' => 'By status', 'by_source' => 'By source', 'by_store' => 'By store', 'by_category' => 'By category', 'by_vehicle_type' => 'By vehicle type'])
-                    ->flatMap(fn($label, $key) => array_map(fn($r) => [$label, $r['label'], $r['bookings'], $r['gross']], $hub[$key]))->all())],
+                array_merge(
+                    collect(['by_status' => 'By status', 'by_source' => 'By source', 'by_store' => 'By store', 'by_category' => 'By category', 'by_vehicle_type' => 'By vehicle type'])
+                        ->flatMap(fn($label, $key) => array_map(fn($r) => [$label, $r['label'], $r['bookings'], $r['gross']], $hub[$key]))->all(),
+                    array_map(fn($r) => ['Parts shop by status', $r['label'], $r['orders'], $r['gmv']], $hub['parts_shop_by_status']),
+                    [['Parts shop', 'Income ex-GST + delivery', $hub['totals']['parts_shop_orders'], $hub['totals']['parts_shop_income']]]
+                ))],
             default => ['rideflow-bookings-report.csv', $csv(
                 ['Booking','Customer','Vehicle','Vehicle type','Driver','Store','Source','Status','Start','End','Rent','Driver charge','Delivery','Extra hours','Extra km','Damage','Gross','Created'],
                 $this->scoped($storeIds, $from, $to)->with(['customer:id,name','bike:id,name,vehicle_type','store:id,name'])

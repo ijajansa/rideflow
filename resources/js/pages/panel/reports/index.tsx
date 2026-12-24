@@ -11,6 +11,8 @@ interface Report {
     range: { from: string; to: string; days: number };
     totals: Record<string, number>;
     by_status: Row[]; by_source: Row[]; by_store: Row[]; by_category: Row[]; by_vehicle_type?: Row[];
+    parts_shop_by_status?: { label: string; orders: number; gmv: number }[];
+    top_parts?: { label: string; qty: number; gmv: number }[];
     revenue_trend: { date: string; label: string; bookings: number; revenue: number }[];
     utilisation: { bike_id: number; vehicle_type?: string; bike: string; registration: string; store?: string; city?: string; category?: string; status: string; bookings: number; booked_hours: number; utilisation_percent: number; revenue: number }[];
     top_bikes: Report['utilisation'];
@@ -87,10 +89,10 @@ export default function Reports({ report, filters, isAdmin }: { report: Report; 
             </div>
 
             <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-                <Stat accent label="Revenue (gross)" value={inr(t.revenue)} hint={`${t.earning_bookings} earning bookings (${t.bike_bookings ?? 0} bikes · ${t.car_bookings ?? 0} cars) · rent ${inr(t.rent)} + delivery ${inr(t.delivery)} + driver ${inr(t.driver_amount ?? 0)}`} />
+                <Stat accent label="Revenue (rental + parts shop)" value={inr(t.total_revenue ?? t.revenue)} hint={`Rental ${inr(t.revenue)} (${t.earning_bookings} earning bookings) + parts shop ex-GST ${inr(t.parts_shop_income ?? 0)}`} />
                 <Stat label="Total bookings" value={t.bookings} hint={`${t.cancellations} cancelled (${t.cancellation_rate_percent}%)`} />
                 <Stat label="Extra hours + km + damage" value={inr(t.extra_hours_amount + (t.extra_km_amount ?? 0) + t.damage_amount)} hint={`${t.extra_hours} extra hrs ${inr(t.extra_hours_amount)} · ${t.extra_km ?? 0} extra km ${inr(t.extra_km_amount ?? 0)} · damage ${inr(t.damage_amount)}`} />
-                <Stat label="Pending verification" value={t.pending_verification} hint={`${t.gps_alerts_open} open GPS alerts · deposit refunds ${inr(t.deposit_refunds)}`} />
+                <Stat label="Parts shop" value={inr(t.parts_shop_gmv ?? 0)} hint={`${t.parts_shop_orders ?? 0} earning orders · GST collected ${inr(t.parts_shop_gst ?? 0)} · pending docs ${t.pending_verification}`} />
             </div>
 
             {/* Revenue trend */}
@@ -180,6 +182,40 @@ export default function Reports({ report, filters, isAdmin }: { report: Report; 
                                             <span className="text-xs font-semibold text-slate-400">{c.phone ?? ''} · {c.bookings} bookings</span></span>
                                     </span>
                                     <b className="text-[#0047ab]">{inr(c.gross)}</b>
+                                </li>
+                            ))}
+                        </ul>
+                    )}
+                </div>
+            </div>
+
+            <div className="mt-6 grid gap-5 xl:grid-cols-2">
+                <div className="rf-card overflow-hidden">
+                    <h2 className="px-5 pt-5 font-black">Parts shop by order status</h2>
+                    {(report.parts_shop_by_status ?? []).length === 0 ? <Empty text="No parts orders in this range." /> : (
+                        <ul className="divide-y divide-slate-100 px-5 py-2">
+                            {(report.parts_shop_by_status ?? []).map((r) => (
+                                <li key={r.label} className="flex items-center justify-between gap-3 py-3">
+                                    <span><b className="block text-sm text-slate-800">{r.label}</b>
+                                        <span className="text-xs font-semibold text-slate-400">{r.orders} orders</span></span>
+                                    <b className="text-[#0047ab]">{inr(r.gmv)}</b>
+                                </li>
+                            ))}
+                        </ul>
+                    )}
+                </div>
+                <div className="rf-card overflow-hidden">
+                    <h2 className="px-5 pt-5 font-black">Top selling parts</h2>
+                    {(report.top_parts ?? []).length === 0 ? <Empty text="No earning part sales in this range." /> : (
+                        <ul className="divide-y divide-slate-100 px-5 py-2">
+                            {(report.top_parts ?? []).map((r, i) => (
+                                <li key={r.label} className="flex items-center justify-between gap-3 py-3">
+                                    <span className="flex items-center gap-3">
+                                        <span className="grid h-8 w-8 place-items-center rounded-full bg-blue-50 text-sm font-black text-[#0047ab]">{i + 1}</span>
+                                        <span><b className="block text-sm text-slate-800">{r.label}</b>
+                                            <span className="text-xs font-semibold text-slate-400">{r.qty} sold</span></span>
+                                    </span>
+                                    <b className="text-[#0047ab]">{inr(r.gmv)}</b>
                                 </li>
                             ))}
                         </ul>

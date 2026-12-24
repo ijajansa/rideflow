@@ -1,6 +1,9 @@
 <?php
 namespace App\Services;
 
+use App\Events\DealUpdated;
+use App\Events\MessageSent;
+use App\Events\OfferUpdated;
 use App\Models\AuditLog;
 use App\Models\Conversation;
 use App\Models\Message;
@@ -16,7 +19,9 @@ use Illuminate\Validation\ValidationException;
 /**
  * Phase 9 buy/sell marketplace business rules: listing publication +
  * moderation, offers/counters, deal closing, chat-ready conversations.
- * Phase 10 upgrades chat transport to Reverb sockets; records stay.
+ * Phase 10: chat/offer/deal updates broadcast live over Laravel Reverb
+ * (private conversation channels); polling fallback keeps chat working
+ * on shared hosting where a websocket server cannot run.
  */
 class MarketplaceService {
     public function settings(): array {
@@ -89,6 +94,9 @@ class MarketplaceService {
         $message = Message::create(['conversation_id' => $conversation->id, 'sender_id' => $sender?->id,
             'type' => $type, 'body' => $body, 'amount' => $amount, 'sale_offer_id' => $offerId]);
         $conversation->update(['last_message_at' => now()]);
+        // Phase 10: live push over Reverb (queued broadcast; polling fallback
+        // in the chat UI covers socket downtime, so failures never lose mail).
+        try { MessageSent::dispatch($message->load('conversation')); } catch (\Throwable) {}
         return $message;
     }
 
@@ -114,6 +122,7 @@ class MarketplaceService {
                 'Offered ₹' . number_format($amount) . ($message ? ' — ' . $message : ''), $amount, $offer->id);
             $this->notify($locked->seller, 'offer_received', 'New offer received',
                 $buyer->name . ' offered ₹' . number_format($amount) . ' for ' . $locked->title . '.', '/my/offers?tab=received');
+            try { OfferUpdated::dispatch($offer, $conversation->id); } catch (\Throwable) {}
             AuditLog::record('offer_made', 'Offer ₹' . number_format($amount) . ' on ' . $locked->title, $buyer, null, 'sale_offer', $offer->id);
             return $offer;
         });
@@ -129,6 +138,7 @@ class MarketplaceService {
             'Counter offer ₹' . number_format($amount) . ($message ? ' — ' . $message : ''), $amount, $offer->id);
         $this->notify($offer->buyer, 'offer_countered', 'Seller sent a counter offer',
             '₹' . number_format($amount) . ' for ' . $offer->listing->title . '.', '/my/offers?tab=sent');
+        try { OfferUpdated::dispatch($offer->fresh(), $conversation->id); } catch (\Throwable) {}
     }
 
     public function rejectOffer(SaleOffer $offer, User $seller, ?string $message = null): void {
@@ -136,6 +146,8 @@ class MarketplaceService {
         $offer->events()->create(['actor_id' => $seller->id, 'type' => 'reject', 'message' => $message]);
         $this->notify($offer->buyer, 'offer_rejected', 'Offer declined',
             'Your offer for ' . $offer->listing->title . ' was declined. You can make a new offer.', '/buy/' . $offer->sale_listing_id);
+        $conv = Conversation::where('sale_listing_id', $offer->sale_listing_id)->where('buyer_id', $offer->buyer_id)->first();
+        try { OfferUpdated::dispatch($offer->fresh(), $conv?->id); } catch (\Throwable) {}
     }
 
     public function withdrawOffer(SaleOffer $offer, User $buyer): void {
@@ -143,6 +155,8 @@ class MarketplaceService {
         $offer->events()->create(['actor_id' => $buyer->id, 'type' => 'withdraw']);
         $this->notify($offer->listing->seller, 'offer_withdrawn', 'Offer withdrawn',
             $buyer->name . ' withdrew their offer on ' . $offer->listing->title . '.', '/my/offers?tab=received');
+        $conv = Conversation::where('sale_listing_id', $offer->sale_listing_id)->where('buyer_id', $offer->buyer_id)->first();
+        try { OfferUpdated::dispatch($offer->fresh(), $conv?->id); } catch (\Throwable) {}
     }
 
     /** Accept (seller accepts offer, or buyer accepts counter) -> deal + listing reserved/sold flow. */
@@ -179,6 +193,7 @@ class MarketplaceService {
             $other = $actor->id === $listing->seller_id ? $lockedOffer->buyer : $listing->seller;
             $this->notify($other, 'deal_created', 'Deal agreed 🎉',
                 $listing->title . ' at ₹' . number_format($finalPrice) . '. Open My Deals to confirm meeting and token.', '/my/deals/' . $deal->id);
+            try { DealUpdated::dispatch($deal, $conversation->id); OfferUpdated::dispatch($lockedOffer->fresh(), $conversation->id); } catch (\Throwable) {}
             AuditLog::record('deal_created', 'Deal ₹' . number_format($finalPrice) . ' for ' . $listing->title, $actor, null, 'sale_deal', $deal->id);
             return $deal;
         });
@@ -196,6 +211,7 @@ class MarketplaceService {
                 $this->notify($party, 'deal_completed', 'Deal completed 🎉',
                     $deal->listing->title . ' sold at ₹' . number_format($deal->final_price) . '. Rate your experience.', '/my/deals/' . $deal->id);
             }
+            try { DealUpdated::dispatch($deal->fresh(), $conversation->id); } catch (\Throwable) {}
             AuditLog::record('deal_completed', 'Deal completed: ' . $deal->listing->title, $actor, null, 'sale_deal', $deal->id);
         });
     }

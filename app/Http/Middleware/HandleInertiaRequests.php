@@ -2,6 +2,7 @@
 namespace App\Http\Middleware;
 use App\Models\BikeCategory;
 use App\Models\PlatformSetting;
+use App\Http\Controllers\MarketplaceController;
 use App\Models\Store;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Http\Request;
@@ -24,8 +25,13 @@ class HandleInertiaRequests extends Middleware {
             'flash' => ['success' => fn () => $request->session()->get('success'), 'error' => fn () => $request->session()->get('error')],
             // Success-popup payload after a customer books (one-shot flash).
             'bookingSuccess' => fn () => $request->session()->get('booking_success'),
+            'partOrderSuccess' => fn () => $request->session()->get('part_order_success'),
             // Public VAPID key for web-push subscription (private key never leaves the server).
             'vapidPublicKey' => config('services.webpush.public_key') ?: null,
+            // Header badges (phase 10): unread chats + notifications.
+            'unreadChatCount' => $user && Schema::hasTable('messages')
+                ? MarketplaceController::unreadChatCount($user->id) : 0,
+            'unreadNotificationCount' => $user ? $user->unreadNotifications()->count() : 0,
         ]);
     }
 }

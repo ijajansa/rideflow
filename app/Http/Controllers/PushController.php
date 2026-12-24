@@ -1,6 +1,7 @@
 <?php
 namespace App\Http\Controllers;
 use App\Models\Booking;
+use App\Models\PartOrder;
 use App\Models\PushSubscription;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -41,10 +42,10 @@ class PushController extends Controller {
         abort_unless(in_array($r->user()->role, ['superadmin', 'vendor', 'store_manager'], true), 403);
         $serverTime = now();
         if (!$r->filled('since')) {
-            return response()->json(['server_time' => $serverTime->toIso8601String(), 'bookings' => []]);
+            return response()->json(['server_time' => $serverTime->toIso8601String(), 'bookings' => [], 'part_orders' => []]);
         }
         try { $since = Carbon::parse($r->query('since')); }
-        catch (\Throwable) { return response()->json(['server_time' => $serverTime->toIso8601String(), 'bookings' => []], 422); }
+        catch (\Throwable) { return response()->json(['server_time' => $serverTime->toIso8601String(), 'bookings' => [], 'part_orders' => []], 422); }
         $prefix = $r->user()->role === 'superadmin' ? '/admin' : '/panel';
         $bookings = Booking::query()
             ->when($r->user()->role !== 'superadmin',
@@ -63,6 +64,23 @@ class PushController extends Controller {
                 'created_at' => $b->created_at->toIso8601String(),
                 'url' => $prefix.'/bookings/'.$b->id,
             ]);
-        return response()->json(['server_time' => $serverTime->toIso8601String(), 'bookings' => $bookings]);
+        // Phase 11: new online parts orders pop up on the dashboard too.
+        $partOrders = PartOrder::query()
+            ->when($r->user()->role !== 'superadmin',
+                fn($q) => $q->whereIn('store_id', $r->user()->manageableStoreIds()))
+            ->where('created_at', '>', $since)
+            ->where('customer_id', '!=', $r->user()->id)
+            ->with(['store:id,name,city', 'items'])
+            ->newestFirst()->limit(10)->get()->reverse()->values()
+            ->map(fn($o) => [
+                'id' => $o->id, 'order_code' => $o->order_code,
+                'customer' => $o->customer_name, 'phone' => $o->customer_phone,
+                'items' => $o->items->map(fn($i) => $i->name_snapshot . ' × ' . $i->qty)->implode(', '),
+                'store' => $o->store?->name, 'city' => $o->store?->city,
+                'fulfillment' => $o->fulfillment, 'total' => (float) $o->total,
+                'created_at' => $o->created_at->toIso8601String(),
+                'url' => $prefix.'/part-orders/'.$o->id,
+            ]);
+        return response()->json(['server_time' => $serverTime->toIso8601String(), 'bookings' => $bookings, 'part_orders' => $partOrders]);
     }
 }

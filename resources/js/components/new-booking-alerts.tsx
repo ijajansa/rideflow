@@ -1,9 +1,13 @@
 import { Link, usePage } from '@inertiajs/react';
-import { Bell, BellOff, CalendarCheck, MapPin, Phone, Volume2, VolumeX, X } from 'lucide-react';
+import { Bell, BellOff, CalendarCheck, MapPin, Package, Phone, Volume2, VolumeX, X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { inr } from '@/lib/format';
 import type { SharedProps } from '@/types';
 
+interface NewPartOrder {
+    id: number; order_code: string; customer?: string; phone?: string; items?: string;
+    store?: string; city?: string; fulfillment: string; total: number; url: string;
+}
 interface NewBooking {
     id: number; booking_code: string; source: string; customer?: string; phone?: string;
     bike?: string; registration?: string; store?: string; city?: string;
@@ -28,10 +32,12 @@ export function NewBookingAlerts() {
     const onDashboard = url === '/admin' || url === '/panel';
     const eligible = !!user && ['superadmin', 'vendor'].includes(user.role);
     const [popups, setPopups] = useState<NewBooking[]>([]);
+    const [orderPopups, setOrderPopups] = useState<NewPartOrder[]>([]);
     const [muted, setMuted] = useState(() => typeof localStorage !== 'undefined' && localStorage.getItem('rf-booking-sound-muted') === '1');
     const [soundReady, setSoundReady] = useState(false);
     const sinceRef = useRef<string | null>(null);
     const seenRef = useRef<Set<number>>(new Set());
+    const seenOrdersRef = useRef<Set<number>>(new Set());
     const audioRef = useRef<AudioContext | null>(null);
     const mutedRef = useRef(muted);
     mutedRef.current = muted;
@@ -79,11 +85,16 @@ export function NewBookingAlerts() {
                 const data = await res.json();
                 if (data.server_time) sinceRef.current = data.server_time;
                 const fresh: NewBooking[] = (data.bookings ?? []).filter((b: NewBooking) => !seenRef.current.has(b.id));
+                const freshOrders: NewPartOrder[] = (data.part_orders ?? []).filter((o: NewPartOrder) => !seenOrdersRef.current.has(o.id));
                 if (fresh.length) {
                     fresh.forEach((b) => seenRef.current.add(b.id));
                     setPopups((prev) => [...fresh, ...prev].slice(0, 3));
-                    beep();
                 }
+                if (freshOrders.length) {
+                    freshOrders.forEach((o) => seenOrdersRef.current.add(o.id));
+                    setOrderPopups((prev) => [...freshOrders, ...prev].slice(0, 3));
+                }
+                if (fresh.length || freshOrders.length) beep();
             } catch { /* offline blip — next poll retries */ }
         };
         void poll(); // baseline (no since) then every 5 seconds
@@ -108,11 +119,11 @@ export function NewBookingAlerts() {
             <div className="fixed bottom-4 right-4 z-[60] flex items-center gap-2">
                 {!muted && !soundReady && (
                     <button onClick={unlockAudio} className="rounded-full bg-[#001233] px-3.5 py-2 text-xs font-extrabold text-white shadow-lg">
-                        Tap to enable booking sound
+                        Tap to enable alert sound
                     </button>
                 )}
-                <button onClick={toggleMute} aria-label={muted ? 'Unmute new-booking sound' : 'Mute new-booking sound'}
-                    title={muted ? 'New-booking sound muted' : 'New-booking sound on'}
+                <button onClick={toggleMute} aria-label={muted ? 'Unmute new-booking and parts-order sound' : 'Mute new-booking and parts-order sound'}
+                    title={muted ? 'Booking + parts-order sound muted' : 'Booking + parts-order sound on'}
                     className="grid h-10 w-10 place-items-center rounded-full bg-white text-[#0047ab] shadow-lg ring-1 ring-blue-100 transition hover:bg-blue-50">
                     {muted ? <VolumeX className="h-5 w-5" /> : <Volume2 className="h-5 w-5" />}
                 </button>
@@ -150,6 +161,37 @@ export function NewBookingAlerts() {
                                 <span className="text-base font-black text-[#0047ab]">{inr(b.total)}</span>
                             </p>
                             <span className="rf-btn rf-btn-han mt-3 w-full !py-2.5 text-sm">Verify documents & confirm →</span>
+                        </Link>
+                    </article>
+                ))}
+                {orderPopups.map((o) => (
+                    <article key={`po-${o.id}`} data-testid="new-part-order-popup"
+                        className="overflow-hidden rounded-2xl bg-white shadow-[0_24px_56px_-16px_rgba(0,18,51,.55)] ring-2 ring-amber-400">
+                        <div className="rf-han-gradient flex items-center gap-2.5 px-4 py-3 text-white">
+                            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-amber-400/25 ring-1 ring-amber-300/60">
+                                <Package className="h-5 w-5 text-amber-300" />
+                            </span>
+                            <div className="min-w-0 flex-1">
+                                <p className="text-sm font-black leading-tight">New parts order · {o.order_code}</p>
+                                <p className="text-xs font-bold text-blue-200">{o.fulfillment === 'delivery' ? 'Home delivery' : 'Store pickup'} · stock reserved</p>
+                            </div>
+                            <button onClick={() => setOrderPopups((p) => p.filter((x) => x.id !== o.id))} aria-label="Dismiss"
+                                className="rounded-lg p-1.5 text-blue-200 transition hover:bg-white/15 hover:text-white">
+                                <X className="h-4 w-4" />
+                            </button>
+                        </div>
+                        <Link href={o.url} className="block px-4 py-3.5 transition hover:bg-blue-50/70">
+                            <p className="font-black text-slate-900">{o.customer} <span className="font-bold text-slate-400">ordered</span> {o.items}</p>
+                            <p className="mt-1 flex items-center gap-1.5 text-[13px] font-semibold text-slate-500">
+                                <MapPin className="h-4 w-4 text-blue-600" /> {o.store}, {o.city}
+                            </p>
+                            <p className="mt-2 flex items-center justify-between">
+                                <span className="flex items-center gap-1.5 text-[13px] font-bold text-slate-500">
+                                    {o.phone && <><Phone className="h-3.5 w-3.5" /> {o.phone}</>}
+                                </span>
+                                <span className="text-base font-black text-[#0047ab]">{inr(o.total)}</span>
+                            </p>
+                            <span className="rf-btn rf-btn-han mt-3 w-full !py-2.5 text-sm">Confirm & pack →</span>
                         </Link>
                     </article>
                 ))}

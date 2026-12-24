@@ -82,6 +82,9 @@ const badgeColors: Record<string, string> = {
     resolved: 'bg-emerald-100 text-emerald-800', dismissed: 'bg-slate-200 text-slate-600',
     spam: 'bg-red-100 text-red-700', misleading: 'bg-amber-100 text-amber-800',
     already_sold: 'bg-violet-100 text-violet-800', other: 'bg-slate-100 text-slate-700',
+    placed: 'bg-amber-100 text-amber-800', packed: 'bg-violet-100 text-violet-800',
+    ready_for_pickup: 'bg-teal-100 text-teal-800', pickup: 'bg-blue-100 text-blue-800',
+    shop_sale: 'bg-blue-100 text-blue-800', shop_return: 'bg-teal-100 text-teal-800',
     chat: 'bg-blue-100 text-blue-800', phone: 'bg-emerald-100 text-emerald-800',
     manual: 'bg-slate-100 text-slate-700', automatic: 'bg-blue-100 text-blue-800', na: 'bg-slate-100 text-slate-500',
 };

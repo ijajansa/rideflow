@@ -500,7 +500,10 @@ $customer = User::updateOrCreate(['email'=>'customer@rideflow.test'], ['name'=>'
             $part = \App\Models\SparePart::updateOrCreate(['store_id'=>$store->id,'sku'=>$sku], [
                 'name'=>$name,'brand'=>$brand,'category'=>$cat,'compatible_vehicles'=>$compat,
                 'purchase_price'=>$buy,'selling_price'=>$sell,'gst_percent'=>$gst,
-                'stock_qty'=>$opening,'low_stock_threshold'=>$threshold,'unit'=>$unit,'is_active'=>true]);
+                'stock_qty'=>$opening,'low_stock_threshold'=>$threshold,'unit'=>$unit,'is_active'=>true,
+                'description'=>$name.' by '.$brand.' — genuine-fit spare part for '.$compat.'. Sold and fitted support available at the store.']);
+            // Generic category artwork until the vendor uploads a real photo.
+            if (!$part->image_path) $part->update(['image_path'=>'/images/parts/'.($cat ?: 'other').'.svg']);
             $parts[$store->id.'|'.$sku] = $part;
             $mv = \App\Models\PartStockMovement::firstOrNew(
                 ['spare_part_id'=>$part->id,'type'=>'purchase','reference'=>'DEMO-OPENING']);
@@ -511,7 +514,8 @@ $customer = User::updateOrCreate(['email'=>'customer@rideflow.test'], ['name'=>'
         }
         // Rebuild seeded consumption movements from scratch (idempotent).
         \App\Models\PartStockMovement::where('reference','like','RFJOB900%')
-            ->orWhere('reference','like','RFPS900%')->delete();
+            ->orWhere('reference','like','RFPS900%')
+            ->orWhere('reference','like','RFPO900%')->delete();
         $partOf = fn($store,$sku) => $parts[$store->id.'|'.$sku];
 
         // Job cards: [code, store, customerUser|null, name, phone, source, vtype, reg, model,
@@ -642,6 +646,65 @@ $customer = User::updateOrCreate(['email'=>'customer@rideflow.test'], ['name'=>'
             $sale->forceFill(['subtotal'=>round($subtotal,2),'gst_total'=>round($gst,2),
                 'total'=>round($subtotal+$gst,2),'created_at'=>now()->subHours($hoursAgo),
                 'updated_at'=>now()->subHours($hoursAgo)])->saveQuietly();
+        }
+
+
+        // ---- Phase 11 demo: online parts-shop orders (idempotent) ----
+        // [code, store, customer, fulfillment, status, payMethod, lines[[sku,qty]], hoursAgo, address]
+        foreach ([
+            ['RFPO90001',$pune,$customer,'pickup','placed','pay_at_store',[['AIR-FLT-002',1],['SPK-PLG-003',2]],1,null],
+            ['RFPO90002',$blr,$customer2,'delivery','confirmed','test',[['OIL-FLT-008',1],['HDL-BLB-H4',2]],4,'Flat 9, 100 Feet Road, Indiranagar, Bengaluru 560038'],
+            ['RFPO90003',$pune,$customer,'pickup','packed','test',[['OIL-10W30-1L',1]],9,null],
+            ['RFPO90004',$hyd,$customer2,'delivery','out_for_delivery','pay_at_store',[['WPR-BLD-22',2],['COOL-1L',1]],20,'Plot 12, Hitech City, Hyderabad 500081'],
+            ['RFPO90005',$pune,$customer,'delivery','delivered','test',[['BAT-12V-5AH',1]],72,'Flat 4B, Baner Road, Pune 411045'],
+            ['RFPO90006',$blr,$customer2,'pickup','cancelled','test',[['MIR-SET-007',1]],96,null],
+        ] as [$code,$store,$custUser,$fulfill,$status,$payMethod,$lines,$hoursAgo,$address]) {
+            $order = \App\Models\PartOrder::updateOrCreate(['order_code'=>$code], [
+                'store_id'=>$store->id,'customer_id'=>$custUser->id,'customer_name'=>$custUser->name,
+                'customer_phone'=>$custUser->phone,'customer_email'=>$custUser->email,
+                'fulfillment'=>$fulfill,'delivery_address'=>$address,
+                'delivery_city'=>$fulfill==='delivery' ? $store->city : null,
+                'delivery_pincode'=>$fulfill==='delivery' ? $custUser->pincode : null,
+                'payment_method'=>$payMethod,
+                'payment_status'=>$status==='cancelled' ? 'refunded' : ($payMethod==='test' || $status==='delivered' ? 'paid' : 'pending'),
+                'payment_reference'=>$payMethod==='test' ? 'TEST-'.$code : null,
+                'status'=>$status,'stock_deducted'=>$status!=='cancelled',
+                'delivered_at'=>$status==='delivered' ? now()->subHours($hoursAgo-5) : null,
+                'cancelled_at'=>$status==='cancelled' ? now()->subHours($hoursAgo-2) : null,
+                'cancel_reason'=>$status==='cancelled' ? 'Ordered the wrong side mirror set.' : null,
+            ]);
+            $order->items()->delete(); $order->events()->delete();
+            $subtotal = 0; $gst = 0;
+            foreach ($lines as [$sku,$qty]) {
+                $part = $partOf($store,$sku);
+                $math = \App\Services\WorkshopService::lineMath($qty,(float)$part->selling_price,(float)$part->gst_percent);
+                $workshop->moveStock($part,-$qty,'shop_sale',['reference'=>$code,
+                    'reason'=>"Online parts order {$code} by {$custUser->name}"]);
+                if ($status==='cancelled') {
+                    $workshop->moveStock($part,$qty,'shop_return',['reference'=>$code,
+                        'reason'=>"Parts order {$code} cancelled — back to stock"]);
+                }
+                $order->items()->create(['spare_part_id'=>$part->id,'name_snapshot'=>$part->name,
+                    'sku_snapshot'=>$part->sku,'brand_snapshot'=>$part->brand,'image_snapshot'=>$part->image_path,
+                    'qty'=>$qty,'unit_price'=>$part->selling_price,'gst_percent'=>$part->gst_percent, ...$math]);
+                $subtotal += $math['line_subtotal']; $gst += $math['line_gst'];
+            }
+            $itemsTotal = round($subtotal+$gst,2);
+            $delivery = \App\Services\PartsShopService::deliveryCharge($fulfill,$itemsTotal);
+            $order->forceFill(['subtotal'=>round($subtotal,2),'gst_total'=>round($gst,2),
+                'delivery_charge'=>$delivery,'total'=>round($itemsTotal+$delivery,2),
+                'created_at'=>now()->subHours($hoursAgo),'updated_at'=>now()->subHours(max(1,$hoursAgo-1))])->saveQuietly();
+            $flow = $fulfill==='delivery'
+                ? ['placed','confirmed','packed','out_for_delivery','delivered']
+                : ['placed','confirmed','packed','ready_for_pickup','delivered'];
+            $steps = $status==='cancelled' ? ['placed','cancelled']
+                : array_slice($flow,0,array_search($status,$flow)+1);
+            foreach ($steps as $i=>$step) {
+                $ev = $order->events()->create(['status'=>$step,
+                    'note'=>ucwords(str_replace('_',' ',$step)).' (demo order).']);
+                $ev->forceFill(['created_at'=>now()->subHours(max(1,$hoursAgo-$i)),
+                    'updated_at'=>now()->subHours(max(1,$hoursAgo-$i))])->saveQuietly();
+            }
         }
 
         // ---- Phase 8 demo: car bookings (mixed with bike bookings, newest first) ----

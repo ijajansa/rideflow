@@ -1,10 +1,11 @@
 import { Link } from '@inertiajs/react';
-import { Bell, CalendarCheck, FileCheck2, HandCoins, Handshake, MessageCircle, Tag, UserRound, Wrench } from 'lucide-react';
+import { Bell, CalendarCheck, FileCheck2, HandCoins, Handshake, MessageCircle, Package, ShoppingCart, Tag, UserRound, Wrench } from 'lucide-react';
 
 export const fmtDT = (s: string) => new Date(s).toLocaleString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' });
 
 export function CustomerTabs({ active }: { active: string }) {
     const tabs = [['/my/bookings', 'My bookings', CalendarCheck], ['/my/services', 'My services', Wrench], ['/book-service', 'Book a Service', Wrench],
+        ['/my/part-orders', 'My part orders', Package], ['/parts', 'Parts shop', ShoppingCart],
         ['/my/listings', 'My listings', Tag], ['/my/offers', 'My offers', HandCoins], ['/my/deals', 'My deals', Handshake], ['/my/chats', 'Chats', MessageCircle],
         ['/my/documents', 'Documents', FileCheck2], ['/my/profile', 'Profile', UserRound], ['/my/notifications', 'Notifications', Bell]] as const;
     return (

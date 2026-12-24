@@ -1,5 +1,5 @@
 import { Link } from '@inertiajs/react';
-import { AlertTriangle, CalendarClock, CheckCircle2, ClipboardList, IndianRupee, Package, Wrench } from 'lucide-react';
+import { AlertTriangle, CalendarClock, CheckCircle2, ClipboardList, IndianRupee, Package, ShoppingBag, Wrench } from 'lucide-react';
 import { inr, titleCase } from '@/lib/format';
 import type { ServiceJob, WorkshopStats } from '@/types';
 
@@ -86,16 +86,17 @@ export function WorkshopStrip({ workshop, base }: { workshop?: WorkshopStats; ba
         { label: "Today's jobs", value: workshop.today_jobs, hint: `${workshop.open_jobs} open job cards`, href: `${base}/job-cards`, icon: CalendarClock },
         { label: 'Ready for delivery', value: workshop.ready_for_delivery, hint: `${workshop.awaiting_approval} awaiting estimate approval`, href: `${base}/job-cards?status=ready`, icon: ClipboardList },
         { label: 'Low-stock parts', value: workshop.low_stock_parts, hint: 'At or below threshold', href: `${base}/spare-parts?low_stock=1`, icon: Package },
-        { label: 'Service revenue (month)', value: inr(workshop.service_revenue_month), hint: `Part sales ${inr(workshop.parts_sales_month)} · ${workshop.service_due} service due`, href: `${base}/servicing`, icon: IndianRupee },
+        { label: 'Service revenue (month)', value: inr(workshop.service_revenue_month), hint: `Counter part sales ${inr(workshop.parts_sales_month)} · ${workshop.service_due} service due`, href: `${base}/servicing`, icon: IndianRupee },
+        { label: 'Parts orders to confirm', value: workshop.part_orders_placed ?? 0, hint: `${workshop.part_orders_open ?? 0} open shop orders · shop ${inr(workshop.parts_shop_month ?? 0)} this month`, href: `${base}/part-orders`, icon: ShoppingBag },
     ];
     return (
         <div className="mt-6">
             <p className="mb-3 flex items-center gap-2 text-[11px] font-extrabold uppercase tracking-[.16em] text-[#0047ab]"><Wrench className="h-4 w-4" /> Workshop — servicing &amp; spare parts</p>
-            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
                 {cards.map((c) => (
                     <Link key={c.label} href={c.href} className="rf-card group p-5 transition hover:-translate-y-0.5 hover:shadow-[0_16px_36px_-16px_rgba(0,40,94,.4)]">
                         <p className="flex items-center justify-between text-[11px] font-extrabold uppercase tracking-[.12em] text-slate-500">{c.label}
-                            <c.icon className={`h-4 w-4 ${c.label === 'Low-stock parts' && workshop.low_stock_parts > 0 ? 'text-amber-500' : 'text-[#0047ab]'}`} /></p>
+                            <c.icon className={`h-4 w-4 ${(c.label === 'Low-stock parts' && workshop.low_stock_parts > 0) || (c.label === 'Parts orders to confirm' && (workshop.part_orders_placed ?? 0) > 0) ? 'text-amber-500' : 'text-[#0047ab]'}`} /></p>
                         <p className="mt-2 text-3xl font-black tracking-tight text-[#00285e]">{c.value}</p>
                         <p className="mt-1 text-xs font-semibold text-slate-500">{c.hint}</p>
                     </Link>

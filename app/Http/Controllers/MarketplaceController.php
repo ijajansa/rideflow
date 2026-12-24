@@ -1,6 +1,8 @@
 <?php
 namespace App\Http\Controllers;
 
+use App\Events\DealUpdated;
+use App\Events\MessagesRead;
 use App\Models\AuditLog;
 use App\Models\Conversation;
 use App\Models\PlatformSetting;
@@ -20,8 +22,8 @@ use Inertia\Inertia;
 
 /**
  * Phase 9 buy/sell marketplace (OLX-style): public browsing, sell listings,
- * offers/counters, deal closing, favourites, reports, polling chat
- * (phase 10 upgrades chat to Reverb sockets). Frontend account pages only.
+ * offers/counters, deal closing, favourites, reports, Reverb socket chat
+ * with polling fallback. Frontend account pages only.
  */
 class MarketplaceController extends Controller {
     public function __construct(private MarketplaceService $market) {}
@@ -375,6 +377,7 @@ class MarketplaceController extends Controller {
         $this->market->notify($other, 'deal_meeting', 'Meeting confirmed',
             $deal->listing->title . ' · ' . $deal->meeting_at->format('d M, h:i A') . ' · ' . $deal->meeting_location,
             '/my/deals/' . $deal->id);
+        try { DealUpdated::dispatch($deal->fresh()); } catch (\Throwable) {}
         return back()->with('success', 'Meeting confirmed. Meet in a public place and verify RC/papers before paying.');
     }
 
@@ -386,6 +389,7 @@ class MarketplaceController extends Controller {
         $other = $r->user()->id === $deal->buyer_id ? $deal->seller : $deal->buyer;
         $this->market->notify($other, 'deal_token', 'Token amount recorded',
             '₹' . number_format($data['token_amount']) . ' token for ' . $deal->listing->title . '.', '/my/deals/' . $deal->id);
+        try { DealUpdated::dispatch($deal->fresh()); } catch (\Throwable) {}
         return back()->with('success', 'Token recorded.');
     }
 
@@ -415,6 +419,7 @@ class MarketplaceController extends Controller {
         $this->market->notify($other, 'deal_cancelled', 'Deal cancelled',
             $deal->listing->title . ' deal was cancelled.', '/my/deals/' . $deal->id);
         AuditLog::record('deal_cancelled', 'Deal cancelled: ' . $deal->listing->title, $r->user(), null, 'sale_deal', $deal->id);
+        try { DealUpdated::dispatch($deal->fresh()); } catch (\Throwable) {}
         return back()->with('success', 'Deal cancelled — listing is live again.');
     }
 
@@ -429,7 +434,7 @@ class MarketplaceController extends Controller {
         return back()->with('success', 'Thanks for your review ⭐');
     }
 
-    // ---------- Chat (polling now, Reverb sockets phase 10) ----------
+    // ---------- Chat (phase 10: Reverb sockets + polling fallback) ----------
     public function startChat(Request $r, SaleListing $listing) {
         abort_if($listing->seller_id === $r->user()->id, 422, 'This is your own listing.');
         abort_if(UserBlock::existsBetween($r->user()->id, $listing->seller_id), 403, 'You cannot chat with this seller.');
@@ -446,7 +451,8 @@ class MarketplaceController extends Controller {
                 $other = $c->buyer_id === $r->user()->id ? $c->seller : $c->buyer;
                 return ['id' => $c->id, 'listing' => $c->listing->toArray(),
                     'other_user' => ['id' => $other->id, 'name' => $other->name],
-                    'last_message' => $c->lastMessage?->body, 'last_message_at' => $c->last_message_at,
+                    'last_message' => $c->lastMessage?->attachment_path ? '📷 Photo' : $c->lastMessage?->body,
+                    'last_message_at' => $c->last_message_at,
                     'unread_count' => $c->messages()->where('sender_id', '!=', $r->user()->id)
                         ->whereNull('read_at')->count()];
             });
@@ -458,31 +464,98 @@ class MarketplaceController extends Controller {
         return $conversation;
     }
 
+    /** Active offer + deal for this conversation, for in-chat actions/banner. */
+    private function chatState(Conversation $conversation): array {
+        $offer = SaleOffer::where('sale_listing_id', $conversation->sale_listing_id)
+            ->where('buyer_id', $conversation->buyer_id)->latest()->first();
+        $deal = $offer ? SaleDeal::where('sale_offer_id', $offer->id)->first() : null;
+        return [
+            'offer' => $offer ? ['id' => $offer->id, 'status' => $offer->status,
+                'amount' => (float) $offer->amount,
+                'counter_amount' => $offer->counter_amount ? (float) $offer->counter_amount : null,
+                'is_open' => $offer->isOpen()] : null,
+            'deal' => $deal ? ['id' => $deal->id, 'status' => $deal->status,
+                'final_price' => (float) $deal->final_price] : null,
+        ];
+    }
+
     public function showConversation(Request $r, Conversation $conversation) {
         $this->ownConversation($r, $conversation);
         $conversation->load(['listing.photos', 'buyer', 'seller']);
-        $conversation->messages()->where('sender_id', '!=', $r->user()->id)
+        $updated = $conversation->messages()->where('sender_id', '!=', $r->user()->id)
             ->whereNull('read_at')->update(['read_at' => now()]);
+        if ($updated) { try { MessagesRead::dispatch($conversation->id, $r->user()->id); } catch (\Throwable) {} }
         $other = $conversation->buyer_id === $r->user()->id ? $conversation->seller : $conversation->buyer;
         return Inertia::render('customer/conversation', [
             'conversation' => ['id' => $conversation->id, 'listing' => $conversation->listing->toArray(),
+                'buyer_id' => $conversation->buyer_id, 'seller_id' => $conversation->seller_id,
                 'other_user' => ['id' => $other->id, 'name' => $other->name,
                     'phone_masked' => SaleListing::maskPhone($other->phone), 'phone' => $other->phone]],
-            'messages' => $conversation->messages()->get(),
+            'messages' => $conversation->messages()->get()->map->payload(),
             'me_id' => $r->user()->id,
+            'chat_state' => $this->chatState($conversation),
+            'blocked' => UserBlock::existsBetween($r->user()->id, $other->id),
+            // Public Reverb client config (app key is public by design; secret never leaves server).
+            'reverb' => ['key' => config('broadcasting.connections.reverb.key'),
+                'host' => env('VITE_REVERB_HOST', env('REVERB_HOST')),
+                'port' => (int) env('VITE_REVERB_PORT', env('REVERB_PORT', 8080)),
+                'scheme' => env('VITE_REVERB_SCHEME', env('REVERB_SCHEME', 'http'))],
         ]);
+    }
+
+    /** Polling fallback: messages after an id + fresh offer/deal state. */
+    public function pollMessages(Request $r, Conversation $conversation) {
+        $this->ownConversation($r, $conversation);
+        $after = max(0, (int) $r->query('after_id', 0));
+        $messages = $conversation->messages()->where('id', '>', $after)->get()->map->payload();
+        $updated = $conversation->messages()->where('sender_id', '!=', $r->user()->id)
+            ->whereNull('read_at')->update(['read_at' => now()]);
+        if ($updated) { try { MessagesRead::dispatch($conversation->id, $r->user()->id); } catch (\Throwable) {} }
+        return response()->json(['messages' => $messages,
+            'chat_state' => $this->chatState($conversation),
+            'unread_chat_count' => self::unreadChatCount($r->user()->id)]);
+    }
+
+    public static function unreadChatCount(int $userId): int {
+        return \App\Models\Message::whereHas('conversation',
+                fn($q) => $q->where('buyer_id', $userId)->orWhere('seller_id', $userId))
+            ->where('sender_id', '!=', $userId)->whereNotNull('sender_id')
+            ->whereNull('read_at')->count();
+    }
+
+    public function markRead(Request $r, Conversation $conversation) {
+        $this->ownConversation($r, $conversation);
+        $updated = $conversation->messages()->where('sender_id', '!=', $r->user()->id)
+            ->whereNull('read_at')->update(['read_at' => now()]);
+        if ($updated) { try { MessagesRead::dispatch($conversation->id, $r->user()->id); } catch (\Throwable) {} }
+        return response()->json(['ok' => true, 'unread_chat_count' => self::unreadChatCount($r->user()->id)]);
     }
 
     public function sendMessage(Request $r, Conversation $conversation) {
         $this->ownConversation($r, $conversation);
         $otherId = $conversation->buyer_id === $r->user()->id ? $conversation->seller_id : $conversation->buyer_id;
         abort_if(UserBlock::existsBetween($r->user()->id, $otherId), 403, 'Messaging is blocked between you two.');
-        $data = $r->validate(['body' => 'required|string|max:1000']);
-        $this->market->assertNotSpam($data['body'], 'body');
-        $this->market->postMessage($conversation, $r->user(), 'text', $data['body']);
+        $data = $r->validate([
+            'body' => 'nullable|string|max:1000|required_without:attachment',
+            'attachment' => 'nullable|file|max:5120|mimes:jpg,jpeg,png,webp,gif,pdf',
+        ]);
+        if (!empty($data['body'])) $this->market->assertNotSpam($data['body'], 'body');
+        $message = $this->market->postMessage($conversation, $r->user(), 'text', $data['body'] ?? null);
+        if ($r->hasFile('attachment')) {
+            $file = $r->file('attachment');
+            $message->update([
+                'attachment_path' => $file->store('chat-attachments/' . $conversation->id, 'public'),
+                'attachment_name' => $file->getClientOriginalName(),
+                'attachment_mime' => $file->getClientMimeType(),
+                'attachment_size' => $file->getSize(),
+            ]);
+            // Re-broadcast with the attachment URL included.
+            try { \App\Events\MessageSent::dispatch($message->fresh()->load('conversation')); } catch (\Throwable) {}
+        }
         $other = User::find($otherId);
         $this->market->notify($other, 'chat_message', 'New message from ' . $r->user()->name,
-            mb_substr($data['body'], 0, 120), '/my/chats/' . $conversation->id);
+            mb_substr($data['body'] ?? '📷 Sent a photo', 0, 120), '/my/chats/' . $conversation->id);
+        if ($r->expectsJson()) return response()->json(['message' => $message->fresh()->payload()]);
         return back();
     }
 

@@ -7,9 +7,11 @@ use Illuminate\Support\Carbon;
 /**
  * Earnings recognition: bookings confirmed or beyond (pending/cancelled/rejected
  * excluded), dated by trip start. Gross = rent + driver + delivery + extra hours
- * + extra km + damage
- * - early-return refund. Deposit refunds are reported (refunds_paid) but are not
- * an expense — the deposit was never income. Commission on gross.
+ * + extra km + damage - early-return refund + online parts-shop income
+ * (phase 11: ex-GST items + delivery on confirmed-or-later part orders,
+ * dated by order date; GST collected is never income). Deposit refunds are
+ * reported (refunds_paid) but are not an expense — the deposit was never
+ * income. Commission on gross.
  */
 class EarningsService {
     public const EARNING_STATUSES = ['confirmed','on_trip','returned','settled','completed'];
@@ -41,7 +43,13 @@ class EarningsService {
         $extraKm = (float)(clone $q)->sum('extra_km_amount');
         $damage = (float)(clone $q)->sum('damage_amount');
         $early = (float)(clone $q)->sum('early_return_refund');
-        $gross = round($rent + $driver + $delivery + $extra + $extraKm + $damage - $early, 2);
+        // Parts shop scope follows the same vendor/store filter as bookings.
+        $shopStoreIds = $storeIds;
+        if ($shopStoreIds === null && $vendorId) {
+            $shopStoreIds = \App\Models\Store::where('vendor_id', $vendorId)->pluck('id')->all();
+        }
+        $shop = PartsShopService::income($shopStoreIds, $range[0] ?? null, $range[1] ?? null);
+        $gross = round($rent + $driver + $delivery + $extra + $extraKm + $damage - $early + $shop['income'], 2);
         $pct = $commissionPercent ?? ($vendorId ? (Vendor::find($vendorId)?->effectiveCommissionPercent() ?? 10) : null);
         $commission = $pct === null ? null : round($gross * $pct / 100, 2);
         return [
@@ -50,6 +58,8 @@ class EarningsService {
             'delivery_income' => round($delivery,2),
             'extra_hours_income' => round($extra,2), 'extra_km_income' => round($extraKm,2),
             'damage_deductions' => round($damage,2),
+            'parts_shop_income' => $shop['income'], 'parts_shop_orders' => $shop['orders'],
+            'parts_shop_gst' => $shop['gst_collected'],
             'early_return_refunds' => round($early,2),
             'refunds_paid' => round((float)(clone $q)->whereIn('status',['settled','completed'])->sum('refund_amount'),2),
             'gross' => $gross, 'commission_percent' => $pct, 'commission' => $commission,

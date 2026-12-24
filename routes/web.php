@@ -7,6 +7,8 @@ use App\Http\Controllers\GpsController;
 use App\Http\Controllers\MarketplaceController;
 use App\Http\Controllers\MarketplacePanelController;
 use App\Http\Controllers\OperationsController;
+use App\Http\Controllers\PartOrdersPanelController;
+use App\Http\Controllers\PartsShopController;
 use App\Http\Controllers\PanelController;
 use App\Http\Controllers\PublicController;
 use App\Http\Controllers\PushController;
@@ -28,6 +30,12 @@ Route::get('/bikes/{bike}', [PublicController::class,'bike'])->name('bikes.publi
 Route::get('/cars/{bike}', [PublicController::class,'bike'])->name('cars.public.show');
 // Phase 7: Book a Service page is public to browse packages/stores; login to book.
 Route::get('/book-service', [ServicingController::class,'bookService'])->name('service.book');
+// Phase 11 customer spare-parts shop — browse + guest cart public, login at checkout.
+Route::get('/parts', [PartsShopController::class,'index'])->name('parts.shop');
+Route::get('/parts/cart', [PartsShopController::class,'cart'])->name('parts.cart');
+Route::get('/parts/checkout', [PartsShopController::class,'checkout'])->name('parts.checkout');
+Route::post('/parts/cart/validate', [PartsShopController::class,'validateCart'])->middleware('throttle:60,1');
+Route::get('/parts/{part}', [PartsShopController::class,'show'])->name('parts.show');
 // Booking page is public to view the quote; login is required only to complete checkout.
 Route::get('/bikes/{bike}/book', [CustomerController::class,'checkout'])->name('bikes.book');
 Route::get('/cars/{bike}/book', [CustomerController::class,'checkout'])->name('cars.book');
@@ -70,6 +78,9 @@ Route::middleware(['auth','role:customer,vendor,superadmin,store_manager'])->gro
     Route::get('/my/chats', [MarketplaceController::class,'conversations']);
     Route::get('/my/chats/{conversation}', [MarketplaceController::class,'showConversation']);
     Route::post('/my/chats/{conversation}/messages', [MarketplaceController::class,'sendMessage'])->middleware('throttle:60,1');
+    // Phase 10 polling fallback + read receipts (socket is primary transport)
+    Route::get('/my/chats/{conversation}/messages', [MarketplaceController::class,'pollMessages'])->middleware('throttle:120,1');
+    Route::post('/my/chats/{conversation}/read', [MarketplaceController::class,'markRead'])->middleware('throttle:120,1');
     Route::post('/my/chats/{conversation}/block', [MarketplaceController::class,'blockUser']);
 });
 
@@ -107,6 +118,11 @@ Route::middleware(['auth','role:customer'])->group(function () {
     Route::put('/my/profile', [CustomerController::class,'updateProfile']);
     Route::get('/my/documents', [CustomerController::class,'documents']);
     Route::post('/my/documents', [CustomerController::class,'storeDocument']);
+    Route::post('/parts/checkout', [PartsShopController::class,'storeOrder'])->middleware('throttle:20,1');
+    Route::get('/my/part-orders', [PartsShopController::class,'myOrders'])->name('customer.partOrders');
+    Route::get('/my/part-orders/{order}', [PartsShopController::class,'myOrder']);
+    Route::post('/my/part-orders/{order}/cancel', [PartsShopController::class,'cancelOrder']);
+    Route::post('/my/part-orders/{order}/reorder', [PartsShopController::class,'reorder']);
     Route::get('/my/notifications', [CustomerController::class,'notifications']);
     Route::post('/my/notifications/read', [CustomerController::class,'markNotificationsRead']);
 });
@@ -117,6 +133,7 @@ Route::middleware('auth')->group(function () {
     Route::get('/documents/{document}/download', [CustomerController::class,'downloadDocument']);
     Route::get('/trip-photos/{photo}', [TripController::class,'photo']);
     Route::get('/bookings/{booking}/settlement', [TripController::class,'settlementReceipt']);
+    Route::get('/part-orders/{order}/invoice', [PartsShopController::class,'invoice']);
 });
 
 // Superadmin backend panel (Han blue gradient)
@@ -199,12 +216,16 @@ Route::middleware(['auth','role:superadmin'])->prefix('admin')->group(function (
     Route::get('/spare-parts', [SparePartsController::class,'index']);
     Route::post('/spare-parts', [SparePartsController::class,'store']);
     Route::put('/spare-parts/{part}', [SparePartsController::class,'update']);
+    Route::post('/spare-parts/{part}', [SparePartsController::class,'update']); // multipart photo upload
     Route::delete('/spare-parts/{part}', [SparePartsController::class,'destroy']);
     Route::post('/spare-parts/{part}/stock-in', [SparePartsController::class,'stockIn']);
     Route::post('/spare-parts/{part}/adjust', [SparePartsController::class,'adjust']);
     Route::get('/part-sales', [SparePartsController::class,'sales']);
     Route::post('/part-sales', [SparePartsController::class,'storeSale']);
     Route::get('/part-sales/{sale}/invoice', [SparePartsController::class,'saleInvoice']);
+    Route::get('/part-orders', [PartOrdersPanelController::class,'index']);
+    Route::get('/part-orders/{order}', [PartOrdersPanelController::class,'show']);
+    Route::post('/part-orders/{order}/transition', [PartOrdersPanelController::class,'transition']);
     // Phase 9 marketplace moderation (superadmin)
     Route::get('/marketplace', [MarketplacePanelController::class,'index']);
     Route::post('/marketplace/listings/{listing}/approve', [MarketplacePanelController::class,'approve']);
@@ -287,11 +308,15 @@ Route::middleware(['auth','role:vendor,store_manager,delivery_staff'])->prefix('
     Route::get('/spare-parts', [SparePartsController::class,'index']);
     Route::post('/spare-parts', [SparePartsController::class,'store']);
     Route::put('/spare-parts/{part}', [SparePartsController::class,'update']);
+    Route::post('/spare-parts/{part}', [SparePartsController::class,'update']); // multipart photo upload
     Route::delete('/spare-parts/{part}', [SparePartsController::class,'destroy']);
     Route::post('/spare-parts/{part}/stock-in', [SparePartsController::class,'stockIn']);
     Route::post('/spare-parts/{part}/adjust', [SparePartsController::class,'adjust']);
     Route::get('/part-sales', [SparePartsController::class,'sales']);
     Route::post('/part-sales', [SparePartsController::class,'storeSale']);
     Route::get('/part-sales/{sale}/invoice', [SparePartsController::class,'saleInvoice']);
+    Route::get('/part-orders', [PartOrdersPanelController::class,'index']);
+    Route::get('/part-orders/{order}', [PartOrdersPanelController::class,'show']);
+    Route::post('/part-orders/{order}/transition', [PartOrdersPanelController::class,'transition']);
     });
 });

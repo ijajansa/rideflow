@@ -24,6 +24,7 @@ export default function PartsIndex({ parts, editing, ledgerPart, movements, filt
         purchase_price: editing?.purchase_price ?? '', selling_price: editing?.selling_price ?? '',
         gst_percent: editing?.gst_percent ?? 18, opening_stock: '', low_stock_threshold: editing?.low_stock_threshold ?? 5,
         unit: editing?.unit ?? 'pc', is_active: editing?.is_active ?? true,
+        description: editing?.description ?? '', image: null as File | null,
     });
     const stockIn = useForm({ qty: '', unit_cost: '', supplier: '', invoice_no: '' });
     const adjust = useForm({ qty_change: '', reason: '' });
@@ -35,6 +36,7 @@ export default function PartsIndex({ parts, editing, ledgerPart, movements, filt
             <Head title="Spare Parts" />
             <PageHead title="Spare Parts" subtitle={`Catalogue per store · stock value at purchase price ${inr(stockValue)} · ${stats.low_stock_parts} low-stock part${stats.low_stock_parts === 1 ? '' : 's'}.`}
                 action={<span className="flex gap-2">
+                    <Link href={`${base}/part-orders`} className="rf-btn rf-btn-ghost">Part orders{stats.part_orders_placed ? ` (${stats.part_orders_placed} new)` : ''}</Link>
                     <Link href={`${base}/part-sales`} className="rf-btn rf-btn-ghost">Counter sale</Link>
                     <button onClick={() => setShowForm(!showForm)} className="rf-btn rf-btn-han"><Plus className="h-4 w-4" /> Add part</button>
                 </span>} />
@@ -46,7 +48,9 @@ export default function PartsIndex({ parts, editing, ledgerPart, movements, filt
             )}
 
             {(showForm || editing) && (
-                <form onSubmit={(e) => { e.preventDefault(); editing ? form.put(`${base}/spare-parts/${editing.id}`) : form.post(`${base}/spare-parts`, { onSuccess: () => { form.reset(); setShowForm(false); } }); }}
+                <form onSubmit={(e) => { e.preventDefault(); editing
+                        ? form.post(`${base}/spare-parts/${editing.id}`, { forceFormData: true })
+                        : form.post(`${base}/spare-parts`, { forceFormData: true, onSuccess: () => { form.reset(); setShowForm(false); } }); }}
                     className="rf-card mb-6 p-5">
                     <h2 className="font-black">{editing ? `Edit part — ${editing.sku}` : 'Add spare part'}</h2>
                     <div className="mt-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -77,8 +81,23 @@ export default function PartsIndex({ parts, editing, ledgerPart, movements, filt
                             </select>
                         </Field>
                     </div>
+                    <div className="mt-4 grid gap-4 sm:grid-cols-2">
+                        <Field label="Shop description (shown to customers)" error={form.errors.description}>
+                            <textarea className="rf-input" rows={2} value={form.data.description}
+                                onChange={(e) => form.setData('description', e.target.value)}
+                                placeholder="Genuine-fit part, warranty, fitting support…" />
+                        </Field>
+                        <Field label={`Part photo for the shop${editing?.image_url ? ' (upload to replace)' : ''}`} error={form.errors.image}>
+                            <span className="flex items-center gap-3">
+                                {editing?.image_url && <img src={editing.image_url} alt={editing.name} className="h-12 w-16 shrink-0 rounded-xl object-cover ring-1 ring-slate-200" />}
+                                <input type="file" accept="image/*" className="rf-input"
+                                    onChange={(e) => form.setData('image', e.target.files?.[0] ?? null)} />
+                            </span>
+                        </Field>
+                    </div>
                     <label className="mt-4 flex items-center gap-2 text-sm font-bold text-slate-700">
-                        <input type="checkbox" checked={form.data.is_active} onChange={(e) => form.setData('is_active', e.target.checked)} className="h-4 w-4 accent-[#0047ab]" /> Active
+                        <input type="checkbox" checked={form.data.is_active} onChange={(e) => form.setData('is_active', e.target.checked)} className="h-4 w-4 accent-[#0047ab]" />
+                        Active — live in the customer parts shop when in stock
                     </label>
                     <div className="mt-4 flex gap-2">
                         <button disabled={form.processing} className="rf-btn rf-btn-han">{editing ? 'Save part' : 'Add part'}</button>
@@ -134,8 +153,12 @@ export default function PartsIndex({ parts, editing, ledgerPart, movements, filt
                         <thead><tr><th className="rf-th">Part</th><th className="rf-th">Store</th><th className="rf-th">Buy / Sell</th><th className="rf-th">GST</th><th className="rf-th">Stock</th><th className="rf-th" /></tr></thead>
                         <tbody>{parts.data.map((p) => (
                             <tr key={p.id} className={p.is_low_stock ? 'bg-amber-50/60' : ''}>
-                                <td className="rf-td"><b className="text-slate-900">{p.name}</b>
-                                    <span className="block text-xs font-semibold text-slate-400">{p.sku} · {p.brand ?? ''} · {titleCase(p.category ?? '')}{p.compatible_vehicles ? ` · fits ${p.compatible_vehicles}` : ''}</span></td>
+                                <td className="rf-td"><span className="flex items-center gap-3">
+                                    {p.image_url
+                                        ? <img src={p.image_url} alt={p.name} className="h-10 w-14 shrink-0 rounded-lg object-cover ring-1 ring-slate-200" />
+                                        : <span className="grid h-10 w-14 shrink-0 place-items-center rounded-lg bg-blue-50 text-[#0047ab]"><Package className="h-5 w-5" /></span>}
+                                    <span><b className="text-slate-900">{p.name}</b>{!p.is_active && <span className="ml-2 rounded-full bg-slate-200 px-2 py-0.5 text-[10px] font-extrabold uppercase text-slate-600">Hidden from shop</span>}
+                                    <span className="block text-xs font-semibold text-slate-400">{p.sku} · {p.brand ?? ''} · {titleCase(p.category ?? '')}{p.compatible_vehicles ? ` · fits ${p.compatible_vehicles}` : ''}</span></span></span></td>
                                 <td className="rf-td">{p.store?.city}<span className="block max-w-40 truncate text-xs font-semibold text-slate-400">{p.store?.name}</span></td>
                                 <td className="rf-td whitespace-nowrap">{inr(p.purchase_price)} / <b className="text-[#0047ab]">{inr(p.selling_price)}</b></td>
                                 <td className="rf-td">{Number(p.gst_percent)}%</td>

@@ -75,13 +75,16 @@ class SparePartsController extends Controller {
             'opening_stock' => 'nullable|integer|min:0|max:1000000',
             'low_stock_threshold' => 'required|integer|min:0|max:100000',
             'unit' => 'required|string|max:20', 'is_active' => 'boolean',
+            'description' => 'nullable|string|max:600',
+            'image' => 'nullable|image|max:5120',
         ];
     }
 
     public function store(Request $r) {
         $data = $r->validate($this->partRules($r));
         $opening = (int) ($data['opening_stock'] ?? 0);
-        unset($data['opening_stock']);
+        unset($data['opening_stock'], $data['image']);
+        if ($r->hasFile('image')) $data['image_path'] = $r->file('image')->store('parts', 'public');
         $data['sku'] = strtoupper(trim($data['sku']));
         $part = DB::transaction(function () use ($data, $opening, $r) {
             $part = SparePart::create([...$data, 'stock_qty' => 0]);
@@ -100,8 +103,14 @@ class SparePartsController extends Controller {
     public function update(Request $r, SparePart $part) {
         $part = $this->scopedPart($r, $part);
         $data = $r->validate($this->partRules($r, $part));
-        unset($data['opening_stock']);
+        unset($data['opening_stock'], $data['image']);
         $data['sku'] = strtoupper(trim($data['sku']));
+        if ($r->hasFile('image')) {
+            if ($part->image_path && !str_starts_with($part->image_path, '/')) {
+                \Illuminate\Support\Facades\Storage::disk('public')->delete($part->image_path);
+            }
+            $data['image_path'] = $r->file('image')->store('parts', 'public');
+        }
         $part->update($data); // stock_qty only changes via stock-in / adjustment / sale / job use
         return redirect($this->prefix($r) . '/spare-parts')->with('success', 'Part updated.');
     }

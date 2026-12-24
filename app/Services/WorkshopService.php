@@ -242,6 +242,11 @@ class WorkshopService {
                 ->whereBetween('delivered_at', [now()->startOfMonth(), now()->endOfMonth()])->sum('grand_total'), 2),
             'parts_sales_month' => round((float) \App\Models\PartSale::whereIn('store_id', $storeIds)
                 ->whereBetween('created_at', [now()->startOfMonth(), now()->endOfMonth()])->sum('total'), 2),
+            // Phase 11 online parts shop.
+            'part_orders_placed' => \App\Models\PartOrder::whereIn('store_id', $storeIds)->where('status', 'placed')->count(),
+            'part_orders_open' => \App\Models\PartOrder::whereIn('store_id', $storeIds)
+                ->whereIn('status', ['placed','confirmed','packed','ready_for_pickup','out_for_delivery'])->count(),
+            'parts_shop_month' => PartsShopService::income($storeIds, now()->startOfMonth(), now()->endOfMonth())['gmv'],
             'service_due' => (clone $jobs)->where('status', 'delivered')
                 ->whereNotNull('next_service_date')->whereDate('next_service_date', '<=', today()->addDays(30))->count(),
         ];

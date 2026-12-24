@@ -149,3 +149,13 @@ php artisan queue:restart
 php artisan up
 php artisan rideflow:health
 ```
+
+
+## Realtime chat (Phase 10 — Laravel Reverb)
+
+Marketplace chat runs over a Reverb websocket server on VPS installs:
+set the `REVERB_*` / `VITE_REVERB_*` env values, run
+`php artisan reverb:start` under systemd/Supervisor next to the queue
+worker, and proxy `/app` through nginx. Full guide:
+[`docs/REALTIME-CHAT.md`](REALTIME-CHAT.md). On shared hosting the
+chat automatically falls back to 5-second polling — no setup needed.
