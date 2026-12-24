@@ -83,7 +83,7 @@ class TripController extends Controller {
         $base = Booking::query()->when($r->user()->role !== 'superadmin',
             fn($q) => $q->whereIn('store_id', $r->user()->manageableStoreIds()));
         $filter = $r->query('filter', 'active');
-        $trips = (clone $base)->with(['bike:id,name,registration_number,category_id','bike.category:id,name,hourly_price','store:id,name,city','customer:id,name,phone'])
+        $trips = (clone $base)->with(['bike:id,name,registration_number,category_id,vehicle_type','bike.category:id,name,hourly_price','store:id,name,city','customer:id,name,phone'])
             ->when($filter === 'active', fn($q) => $q->where('status', 'on_trip'))
             ->when($filter === 'overdue', fn($q) => $q->where('status', 'on_trip')->where('ends_at', '<', now()))
             ->when($filter === 'returned', fn($q) => $q->where('status', 'returned'))
@@ -130,7 +130,7 @@ class TripController extends Controller {
         $booking = $this->panelBooking($r, $booking);
         $data = $this->validateCapture($r);
         $svc->endTrip($booking, $data, $r->file('photos'), $r->user());
-        return redirect($this->prefix($r).'/bookings/'.$booking->id)->with('success', 'Bike returned — now do the condition check and settlement.');
+        return redirect($this->prefix($r).'/bookings/'.$booking->id)->with('success', 'Vehicle returned — now do the condition check and settlement.');
     }
 
     public function addDamage(Request $r, Booking $booking, TripService $svc) {

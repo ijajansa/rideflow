@@ -1,5 +1,5 @@
 import { Link, router, usePage } from '@inertiajs/react';
-import { BarChart3, BellRing, Bike, Building2, CalendarCheck, IndianRupee, LayoutDashboard, LogOut, Menu, Radar, Route, Settings, Store, Tags, Truck, UserRoundPlus } from 'lucide-react';
+import { BarChart3, BellRing, Bike, Building2, CalendarCheck, Car, ClipboardList, HandCoins, IndianRupee, LayoutDashboard, LogOut, Menu, Package, Radar, ReceiptText, Route, Settings, Store, Tags, Truck, UserRoundPlus, Wrench } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { NewBookingAlerts, PushSubscribeButton } from '@/components/new-booking-alerts';
 import { Flash, Logo } from '@/components/rideflow-ui';
@@ -17,13 +17,19 @@ export default function PanelLayout({ children }: { children: ReactNode }) {
             { href: '/admin/vendors', label: 'Vendors', icon: Building2 },
             { href: '/admin/stores', label: 'Stores', icon: Store },
             { href: '/admin/categories', label: 'Categories & Pricing', icon: Tags },
-            { href: '/admin/bikes', label: 'All Bikes', icon: Bike },
+            { href: '/admin/bikes?vehicle_type=bike', label: 'All Bikes', icon: Bike },
+            { href: '/admin/bikes?vehicle_type=car', label: 'All Cars', icon: Car },
             { href: '/admin/bookings', label: 'Bookings', icon: CalendarCheck },
             { href: '/admin/bookings/create', label: 'Walk-in Counter', icon: UserRoundPlus },
             { href: '/admin/deliveries', label: 'Deliveries', icon: Truck },
             { href: '/admin/trips', label: 'Trips', icon: Route },
             { href: '/admin/gps', label: 'GPS Fleet Map', icon: Radar },
             { href: '/admin/gps/alerts', label: 'GPS Alerts', icon: BellRing },
+            { href: '/admin/servicing', label: 'Servicing', icon: Wrench },
+            { href: '/admin/job-cards', label: 'Job Cards', icon: ClipboardList },
+            { href: '/admin/spare-parts', label: 'Spare Parts', icon: Package },
+            { href: '/admin/part-sales', label: 'Part Sales', icon: ReceiptText },
+            { href: '/admin/marketplace', label: 'Marketplace', icon: HandCoins },
             { href: '/admin/earnings', label: 'Earnings & Payouts', icon: IndianRupee },
             { href: '/admin/reports', label: 'Reports', icon: BarChart3 },
             { href: '/admin/settings', label: 'Platform Settings', icon: Settings },
@@ -38,12 +44,17 @@ export default function PanelLayout({ children }: { children: ReactNode }) {
             { href: '/panel/trips', label: 'Trips', icon: Route },
             { href: '/panel/gps', label: 'GPS Fleet Map', icon: Radar },
             { href: '/panel/gps/alerts', label: 'GPS Alerts', icon: BellRing },
-            ...(user.role === 'vendor' ? [{ href: '/panel/earnings', label: 'Earnings', icon: IndianRupee }, { href: '/panel/reports', label: 'Reports', icon: BarChart3 }] : []),
-            { href: '/panel/bikes', label: 'My Bikes', icon: Bike },
+            ...(user.role === 'vendor' ? [{ href: '/panel/marketplace', label: 'Marketplace', icon: HandCoins }, { href: '/panel/earnings', label: 'Earnings', icon: IndianRupee }, { href: '/panel/reports', label: 'Reports', icon: BarChart3 }] : []),
+            { href: '/panel/servicing', label: 'Servicing', icon: Wrench },
+            { href: '/panel/job-cards', label: 'Job Cards', icon: ClipboardList },
+            { href: '/panel/spare-parts', label: 'Spare Parts', icon: Package },
+            { href: '/panel/part-sales', label: 'Part Sales', icon: ReceiptText },
+            { href: '/panel/bikes?vehicle_type=bike', label: 'My Bikes', icon: Bike },
+            { href: '/panel/bikes?vehicle_type=car', label: 'My Cars', icon: Car },
             { href: '/panel/stores', label: 'My Stores', icon: Store },
             { href: '/panel/categories', label: 'Category Pricing', icon: Tags },
         ];
-    const active = (href: string) => ['/admin','/panel','/admin/bookings','/panel/bookings','/admin/gps','/panel/gps'].includes(href) ? url === href || url.startsWith(href + '?') || url.startsWith(href + '/bikes') : url.startsWith(href);
+    const active = (href: string) => href.includes('?') ? url === href || url.startsWith(href + '&') : ['/admin','/panel','/admin/bookings','/panel/bookings','/admin/gps','/panel/gps'].includes(href) ? url === href || url.startsWith(href + '?') || url.startsWith(href + '/bikes') : url.startsWith(href);
     const roleLabel = user.role === 'superadmin' ? 'Superadmin' : user.role === 'delivery_staff' ? `Delivery Staff · ${user.store_name ?? ''}` : user.role === 'vendor' ? `Vendor · ${user.vendor_name ?? ''}` : user.role === 'store_manager' ? `Store Manager · ${user.store_name ?? ''}` : 'Customer';
 
     const sidebar = (

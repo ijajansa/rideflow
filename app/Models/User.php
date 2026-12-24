@@ -32,6 +32,6 @@ class User extends Authenticatable {
         return [];
     }
     public function homePath(): string {
-        return match($this->role) { 'superadmin'=>'/admin', 'vendor','store_manager'=>'/panel','delivery_staff'=>'/panel/deliveries', default=>'/my/bookings' };
+        return match($this->role) { 'superadmin'=>'/admin', 'vendor','store_manager'=>'/panel','delivery_staff'=>'/panel/deliveries', 'mechanic'=>'/', default=>'/my/bookings' };
     }
 }

@@ -40,15 +40,41 @@ class TripService {
             'early_minutes' => $earlyMinutes, 'early_refund' => $earlyRefund];
     }
 
-    /** Settlement breakup: refund = deposit - extra hours - damage + early refund. */
+    /**
+     * Phase 8 extra-km math from the odometer readings.
+     * included_km = billed days x km/day (snapshotted at booking; derived
+     * here for pre-phase-8 bookings). Null limit = unlimited, never charged.
+     */
+    public function kmSettlement(Booking $booking, ?int $endOdometer = null): array {
+        $end = $endOdometer ?? $booking->end_odometer;
+        $driven = ($end !== null && $booking->start_odometer !== null)
+            ? max(0, (int) $end - (int) $booking->start_odometer) : null;
+        $included = $booking->included_km;
+        if ($included === null && $booking->km_per_day !== null) {
+            $included = BookingService::billedDays((int) $booking->duration_hours) * (int) $booking->km_per_day;
+        }
+        $extraKm = ($driven !== null && $included !== null) ? max(0, $driven - (int) $included) : 0;
+        return ['driven_km' => $driven, 'included_km' => $included !== null ? (int) $included : null,
+            'km_per_day' => $booking->km_per_day !== null ? (int) $booking->km_per_day : null,
+            'extra_km' => $extraKm, 'extra_km_charge' => (float) $booking->extra_km_charge,
+            'extra_km_amount' => round($extraKm * (float) $booking->extra_km_charge, 2)];
+    }
+
+    /** Settlement breakup: refund = deposit - extra hours - extra km - damage + early refund. */
     public function settlement(Booking $booking): array {
         $damage = round((float) $booking->damageItems()->sum('amount'), 2);
         $deposit = (float) $booking->deposit_amount;
         $extra = (float) $booking->extra_hours_amount;
         $early = (float) $booking->early_return_refund;
-        $net = round($deposit - $extra - $damage + $early, 2);
+        $km = $this->kmSettlement($booking);
+        $net = round($deposit - $extra - $km['extra_km_amount'] - $damage + $early, 2);
         return ['deposit' => $deposit, 'extra_hours' => (int) $booking->extra_hours,
             'extra_hours_amount' => $extra, 'damage_amount' => $damage,
+            'driven_km' => $km['driven_km'], 'included_km' => $km['included_km'],
+            'km_per_day' => $km['km_per_day'], 'extra_km' => $km['extra_km'],
+            'extra_km_charge' => $km['extra_km_charge'], 'extra_km_amount' => $km['extra_km_amount'],
+            'driver_option' => $booking->driver_option ?? 'self_drive',
+            'driver_charge' => (float) $booking->driver_charge,
             'accident_flag' => (bool) $booking->accident_flag || $booking->damageItems()->where('is_accident', true)->exists(),
             'early_return_refund' => $early,
             'refund_amount' => max(0, $net), 'extra_payable' => max(0, -$net)];
@@ -95,9 +121,12 @@ class TripService {
             $this->storePhotos($booking, 'end', $files, $by);
             $returnedAt = now();
             $calc = $this->extraHours($booking->load('bike.category'), $returnedAt);
+            $km = $this->kmSettlement($booking, (int) $data['odometer']);
             $booking->update(['status' => 'returned', 'trip_ended_at' => $returnedAt,
                 'end_odometer' => $data['odometer'], 'end_fuel' => $data['fuel'] ?? null,
                 'trip_end_notes' => $data['notes'] ?? null,
+                'driven_km' => $km['driven_km'], 'extra_km' => $km['extra_km'],
+                'extra_km_amount' => $km['extra_km_amount'],
                 'extra_hours' => $calc['extra_hours'], 'extra_hours_amount' => $calc['extra_amount'],
                 'early_return_minutes' => $calc['early_minutes'], 'early_return_refund' => $calc['early_refund']]);
             $booking->bike()->update(['status' => 'available', 'odometer' => $data['odometer']]);
@@ -108,7 +137,7 @@ class TripService {
 
     public function addDamage(Booking $booking, array $data, ?User $by): DamageItem {
         if (!in_array($booking->status, ['returned'], true)) {
-            throw ValidationException::withMessages(['booking' => 'Damage can be recorded after the bike is returned, before settlement.']);
+            throw ValidationException::withMessages(['booking' => 'Damage can be recorded after the vehicle is returned, before settlement.']);
         }
         $item = $booking->damageItems()->create([...$data, 'created_by' => $by?->id]);
         $this->syncDamage($booking);
@@ -146,6 +175,8 @@ class TripService {
                     'status' => 'paid', 'reference' => $reference, 'payload' => ['settlement' => $s]]);
             }
             $booking->update(['status' => 'settled', 'settled_at' => now(),
+                'driven_km' => $s['driven_km'], 'extra_km' => $s['extra_km'],
+                'extra_km_amount' => $s['extra_km_amount'],
                 'damage_amount' => $s['damage_amount'], 'accident_flag' => $s['accident_flag'],
                 'refund_amount' => $s['refund_amount'], 'extra_payable_amount' => $s['extra_payable'],
                 'settlement_method' => $method, 'settlement_reference' => $reference,
@@ -156,7 +187,7 @@ class TripService {
                 .($s['extra_payable'] > 0 ? ', extra payable ₹'.number_format($s['extra_payable'],2) : '').'.',
                 $by, $booking->fresh(), 'booking', $booking->id,
                 ['method' => $method, 'refund' => $s['refund_amount'], 'extra_payable' => $s['extra_payable'],
-                 'damage' => $s['damage_amount'], 'extra_hours_amount' => $s['extra_hours_amount']]);
+                 'damage' => $s['damage_amount'], 'extra_hours_amount' => $s['extra_hours_amount'], 'extra_km' => $s['extra_km'], 'extra_km_amount' => $s['extra_km_amount']]);
             $this->bookings->notify($booking->fresh(), 'settlement');
             return $booking->fresh();
         });
@@ -194,7 +225,18 @@ class TripService {
                 ->where('starts_at', '<', $newEnd->copy()->addMinutes($buffer))
                 ->where('ends_at', '>', $booking->ends_at->copy()->subMinutes($buffer))->exists();
         }
-        return ['hours' => $hours, 'amount' => $q['rent'], 'breakdown' => $q['breakdown'], 'conflict' => $conflict];
+        // With-driver bookings pay driver charge for the extra billed days too,
+        // and the included-km allowance grows by km/day x extra billed days.
+        $oldDays = BookingService::billedDays((int) $booking->duration_hours);
+        $newHours = (int) ceil($booking->starts_at->diffInMinutes($newEnd) / 60);
+        $extraDays = max(0, BookingService::billedDays($newHours) - $oldDays);
+        $driverPerDay = $booking->driver_option === 'with_driver'
+            ? (float) $booking->bike->rental_terms['driver_charge_per_day'] : 0.0;
+        $driverAmount = round($extraDays * $driverPerDay, 2);
+        return ['hours' => $hours, 'amount' => round($q['rent'] + $driverAmount, 2),
+            'rent_amount' => $q['rent'], 'driver_amount' => $driverAmount, 'extra_days' => $extraDays,
+            'breakdown' => $q['breakdown'].($driverAmount > 0 ? ' + driver '.$extraDays.' day'.($extraDays > 1 ? 's' : '') : ''),
+            'conflict' => $conflict];
     }
 
     public function requestExtension(Booking $booking, Carbon $newEnd, ?string $reason, ?User $by): BookingExtension {
@@ -217,16 +259,20 @@ class TripService {
         }
         $q = $this->extensionQuote($booking->load('bike.category'), $ext->new_ends_at);
         if ($q['conflict']) {
-            throw ValidationException::withMessages(['extension' => 'The bike is booked by the next customer in that window — extension cannot be approved.']);
+            throw ValidationException::withMessages(['extension' => 'The vehicle is booked by the next customer in that window — extension cannot be approved.']);
         }
         return DB::transaction(function () use ($ext, $booking, $q, $paymentMethod, $by) {
             $paid = in_array($paymentMethod, ['test','cash','card','upi'], true);
             $ext->update(['status' => 'approved', 'amount' => $q['amount'], 'price_breakdown' => $q['breakdown'],
                 'payment_status' => $paid ? 'paid' : 'due', 'payment_method' => $paymentMethod,
                 'decided_by' => $by?->id, 'decided_at' => now()]);
+            $newDuration = (int) ceil($booking->starts_at->diffInMinutes($ext->new_ends_at) / 60);
             $booking->update(['ends_at' => $ext->new_ends_at, 'overdue_alerted_at' => null,
-                'duration_hours' => (int) ceil($booking->starts_at->diffInMinutes($ext->new_ends_at) / 60),
-                'rent_amount' => round((float) $booking->rent_amount + $q['amount'], 2),
+                'duration_hours' => $newDuration,
+                'driver_charge' => round((float) $booking->driver_charge + ($q['driver_amount'] ?? 0), 2),
+                'included_km' => $booking->km_per_day !== null
+                    ? BookingService::billedDays($newDuration) * (int) $booking->km_per_day : $booking->included_km,
+                'rent_amount' => round((float) $booking->rent_amount + ($q['rent_amount'] ?? $q['amount']), 2),
                 'total_amount' => round((float) $booking->total_amount + $q['amount'], 2),
                 'amount_paid' => round((float) $booking->amount_paid + ($paid ? $q['amount'] : 0), 2),
                 'price_breakdown' => trim(($booking->price_breakdown ?? '').' + ext '.$q['breakdown'], ' +')]);

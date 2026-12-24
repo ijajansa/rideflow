@@ -21,10 +21,10 @@ export default function Notifications({ notifications }: { notifications: Pagina
                 {notifications.data.length === 0 ? <div className="rfx-card"><Empty text="No notifications yet." /></div> : (
                     <div className="space-y-3">
                         {notifications.data.map((n: any) => (
-                            <Link key={n.id} href={n.data?.booking_id ? `/my/bookings/${n.data.booking_id}` : '#'}
+                            <Link key={n.id} href={n.data?.url ?? (n.data?.booking_id ? `/my/bookings/${n.data.booking_id}` : '#')}
                                 className={`rf-card block p-5 ${n.read_at ? 'opacity-70' : '!border-blue-300'}`}>
-                                <p className="font-black">{n.data?.title} · {n.data?.booking_code}</p>
-                                <p className="mt-0.5 text-sm font-semibold text-slate-500">{n.data?.bike} · pickup {n.data?.starts_at ? fmtDT(n.data.starts_at) : ''}</p>
+                                <p className="font-black">{n.data?.title}{n.data?.booking_code ? ` · ${n.data.booking_code}` : ''}</p>
+                                <p className="mt-0.5 text-sm font-semibold text-slate-500">{n.data?.body ?? `${n.data?.bike ?? ''} · pickup ${n.data?.starts_at ? fmtDT(n.data.starts_at) : ''}`}</p>
                             </Link>
                         ))}
                     </div>

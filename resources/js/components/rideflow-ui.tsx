@@ -1,8 +1,9 @@
 import { Link, usePage } from '@inertiajs/react';
-import { Bike as BikeIcon, CheckCircle2, AlertTriangle, Leaf, ShieldCheck, IdCard } from 'lucide-react';
+import { Bike as BikeIcon, Car, CheckCircle2, AlertTriangle, Cog, Fuel, Leaf, Luggage, ShieldCheck, IdCard, Snowflake, Users } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { titleCase } from '@/lib/format';
-import type { Compliance, Paginator, SharedProps } from '@/types';
+import { inr } from '@/lib/format';
+import type { Bike, Compliance, Paginator, SharedProps } from '@/types';
 
 export function Logo({ dark = false }: { dark?: boolean }) {
     return (
@@ -63,6 +64,26 @@ const badgeColors: Record<string, string> = {
     paid: 'bg-emerald-100 text-emerald-800', pay_at_store: 'bg-amber-100 text-amber-800',
     refunded: 'bg-slate-200 text-slate-700', verified: 'bg-emerald-100 text-emerald-800',
     uploaded: 'bg-blue-100 text-blue-800', walk_in: 'bg-violet-100 text-violet-800', scheduled:'bg-amber-100 text-amber-800', out_for_delivery:'bg-blue-600 text-white', delivered:'bg-emerald-100 text-emerald-800', collected:'bg-teal-100 text-teal-800', delivery:'bg-blue-100 text-blue-800', return_pickup:'bg-violet-100 text-violet-800', online: 'bg-blue-100 text-blue-800', immobilise: 'bg-violet-100 text-violet-800', enable: 'bg-emerald-100 text-emerald-800', success: 'bg-emerald-100 text-emerald-800', failed: 'bg-red-100 text-red-700', blocked: 'bg-red-100 text-red-700', geofence: 'bg-amber-100 text-amber-800', overspeed: 'bg-red-100 text-red-700', offline: 'bg-slate-200 text-slate-700', overdue: 'bg-red-100 text-red-700', petrol: 'bg-slate-100 text-slate-700', electric: 'bg-teal-100 text-teal-800',
+    booked: 'bg-blue-100 text-blue-800', received: 'bg-cyan-100 text-cyan-800', inspection: 'bg-amber-100 text-amber-800',
+    in_progress: 'bg-blue-600 text-white', quality_check: 'bg-violet-100 text-violet-800', ready: 'bg-emerald-100 text-emerald-800',
+    partial: 'bg-amber-100 text-amber-800', rental: 'bg-violet-100 text-violet-800', car: 'bg-slate-200 text-slate-700',
+    bike: 'bg-blue-100 text-blue-800', both: 'bg-slate-100 text-slate-700', cash: 'bg-emerald-100 text-emerald-800',
+    upi: 'bg-blue-100 text-blue-800', card: 'bg-violet-100 text-violet-800', purchase: 'bg-emerald-100 text-emerald-800',
+    adjustment: 'bg-amber-100 text-amber-800', sale: 'bg-blue-100 text-blue-800', job_use: 'bg-violet-100 text-violet-800',
+    job_return: 'bg-teal-100 text-teal-800', diesel: 'bg-slate-200 text-slate-700', cng: 'bg-emerald-100 text-emerald-800',
+    self_drive: 'bg-blue-100 text-blue-800', with_driver: 'bg-violet-100 text-violet-800',
+    live: 'bg-emerald-100 text-emerald-800', draft: 'bg-slate-200 text-slate-700',
+    pending_approval: 'bg-amber-100 text-amber-800', sold: 'bg-violet-600 text-white',
+    expired: 'bg-red-100 text-red-700', countered: 'bg-violet-100 text-violet-800',
+    withdrawn: 'bg-slate-200 text-slate-600', meeting_confirmed: 'bg-blue-100 text-blue-800',
+    token_recorded: 'bg-teal-100 text-teal-800', reported: 'bg-red-100 text-red-700',
+    open: 'bg-blue-100 text-blue-800', accepted: 'bg-emerald-100 text-emerald-800',
+    featured: 'bg-amber-400 text-amber-950', negotiable: 'bg-teal-100 text-teal-800',
+    resolved: 'bg-emerald-100 text-emerald-800', dismissed: 'bg-slate-200 text-slate-600',
+    spam: 'bg-red-100 text-red-700', misleading: 'bg-amber-100 text-amber-800',
+    already_sold: 'bg-violet-100 text-violet-800', other: 'bg-slate-100 text-slate-700',
+    chat: 'bg-blue-100 text-blue-800', phone: 'bg-emerald-100 text-emerald-800',
+    manual: 'bg-slate-100 text-slate-700', automatic: 'bg-blue-100 text-blue-800', na: 'bg-slate-100 text-slate-500',
 };
 export function Badge({ value }: { value?: string | null }) {
     if (!value) return <span className="text-slate-400">—</span>;
@@ -115,7 +136,7 @@ export function ComplianceIcons({ compliance, size = 'md' }: { compliance?: Comp
     const items = [
         { key: 'puc', label: 'PUC', icon: Leaf, item: compliance.puc },
         { key: 'insurance', label: 'Insurance', icon: ShieldCheck, item: compliance.insurance },
-        { key: 'rc', label: 'Bike RC', icon: IdCard, item: compliance.rc },
+        { key: 'rc', label: 'RC', icon: IdCard, item: compliance.rc },
     ] as const;
     const tone = (st: string) => st === 'valid'
         ? 'bg-emerald-100 text-emerald-700 ring-emerald-200'
@@ -133,6 +154,51 @@ export function ComplianceIcons({ compliance, size = 'md' }: { compliance?: Comp
                 </span>
             ))}
         </span>
+    );
+}
+
+/** Phase 8: Bike / Car badge used on cards, bookings and backend lists. */
+export function VehicleBadge({ type }: { type?: string | null }) {
+    const isCar = type === 'car';
+    return (
+        <span className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-extrabold uppercase tracking-wide ${isCar ? 'bg-[#0047ab] text-white' : 'bg-blue-100 text-blue-800'}`}>
+            {isCar ? <Car className="h-3.5 w-3.5" /> : <BikeIcon className="h-3.5 w-3.5" />} {isCar ? 'Car' : 'Bike'}
+        </span>
+    );
+}
+
+export const vehiclePath = (v: { id: number; vehicle_type?: string | null }) =>
+    `${v.vehicle_type === 'car' ? '/cars' : '/bikes'}/${v.id}`;
+
+/** Car spec icons: seats · AC · fuel · transmission · luggage. */
+export function CarSpecs({ bike, className = '' }: { bike: Bike; className?: string }) {
+    const items: [any, string][] = [
+        [Users, `${bike.seats ?? 5} seats`],
+        ...(bike.ac ? [[Snowflake, 'AC'] as [any, string]] : []),
+        [Fuel, bike.fuel === 'cng' ? 'CNG' : titleCase(bike.fuel)],
+        [Cog, titleCase(bike.transmission)],
+        ...(bike.luggage_bags ? [[Luggage, `${bike.luggage_bags} bags`] as [any, string]] : []),
+    ];
+    return (
+        <p className={`flex flex-wrap gap-x-3.5 gap-y-1 text-[13px] font-semibold text-slate-500 ${className}`}>
+            {items.map(([Icon, label]) => (
+                <span key={label} className="flex items-center gap-1"><Icon className="h-3.5 w-3.5 text-blue-600" />{label}</span>
+            ))}
+        </p>
+    );
+}
+
+/** Included-km + driver terms line for a vehicle (category terms, vehicle overrides applied). */
+export function RentalTermsLine({ bike }: { bike: Bike }) {
+    const t = bike.rental_terms;
+    if (!t || (t.km_per_day === null && !t.driver_available)) return null;
+    return (
+        <p className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs font-bold text-[#0047ab]">
+            {t.km_per_day !== null && <span>{t.km_per_day} km/day included · extra {inr(t.extra_km_charge)}/km</span>}
+            {t.driver_available
+                ? <span>Driver available · {inr(t.driver_charge_per_day)}/day</span>
+                : bike.vehicle_type === 'car' && <span className="text-slate-400">Self-drive only</span>}
+        </p>
     );
 }
 

@@ -12,12 +12,12 @@ class Booking extends Model {
         'refund_amount','reminder_sent_at','created_by','trip_started_at','trip_ended_at','start_odometer','end_odometer',
         'start_fuel','end_fuel','trip_start_notes','trip_end_notes','extra_hours','extra_hours_amount','damage_amount',
         'accident_flag','early_return_minutes','early_return_refund','extra_payable_amount','settled_at',
-        'settlement_method','settlement_reference','overdue_alerted_at'];
+        'settlement_method','settlement_reference','overdue_alerted_at','vehicle_type','driver_option','driver_charge','km_per_day','extra_km_charge','included_km','driven_km','extra_km','extra_km_amount'];
     protected function casts(): array {
         return ['starts_at'=>'datetime','ends_at'=>'datetime','cancelled_at'=>'datetime','reminder_sent_at'=>'datetime',
             'trip_started_at'=>'datetime','trip_ended_at'=>'datetime','settled_at'=>'datetime','overdue_alerted_at'=>'datetime','accident_flag'=>'boolean',
             'extra_hours_amount'=>'decimal:2','damage_amount'=>'decimal:2','early_return_refund'=>'decimal:2','extra_payable_amount'=>'decimal:2',
-            'rent_amount'=>'decimal:2','deposit_amount'=>'decimal:2','delivery_charge'=>'decimal:2',
+            'rent_amount'=>'decimal:2','deposit_amount'=>'decimal:2','delivery_charge'=>'decimal:2','driver_charge'=>'decimal:2','extra_km_charge'=>'decimal:2','extra_km_amount'=>'decimal:2',
             'total_amount'=>'decimal:2','amount_paid'=>'decimal:2','cancellation_charge'=>'decimal:2','refund_amount'=>'decimal:2'];
     }
     public function customer() { return $this->belongsTo(User::class, 'customer_id'); }

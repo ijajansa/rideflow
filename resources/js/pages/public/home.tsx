@@ -1,15 +1,17 @@
 import { Head, Link, router, usePage } from '@inertiajs/react';
 import {
-    ArrowRight, BadgeCheck, CalendarClock, ChevronDown, Clock3, FileCheck2, Fuel, Gauge,
+    ArrowRight, BadgeCheck, Bike as BikeIcon, CalendarClock, Car, ChevronDown, Clock3, FileCheck2, Fuel, Gauge,
     KeyRound, MapPin, Quote, Search, ShieldCheck, Sparkles, Star, Truck, Wallet, X,
 } from 'lucide-react';
 import { useState } from 'react';
-import { Badge, ComplianceIcons, Empty, Pagination } from '@/components/rideflow-ui';
+import { Badge, CarSpecs, ComplianceIcons, Empty, Pagination, RentalTermsLine, VehicleBadge, vehiclePath } from '@/components/rideflow-ui';
 import PublicLayout from '@/layouts/public-layout';
 import { inr } from '@/lib/format';
 import type { Bike, Category, Paginator, SharedProps } from '@/types';
 
-const categoryImage = (slug?: string) => `/images/bikes/${['scooter', 'commuter', 'sports', 'cruiser', 'electric'].includes(slug ?? '') ? slug : 'default'}.jpg`;
+const categoryImage = (slug?: string, vehicle?: string) => vehicle === 'car'
+    ? `/images/cars/${['hatchback', 'sedan', 'suv', 'muv-innova', 'luxury', 'electric-car'].includes(slug ?? '') ? (slug === 'muv-innova' ? 'muv' : slug) : 'default'}.jpg`
+    : `/images/bikes/${['scooter', 'commuter', 'sports', 'cruiser', 'electric'].includes(slug ?? '') ? slug : 'default'}.jpg`;
 const cityImages: Record<string, string> = {
     Pune: '/images/bikes/cruiser.jpg', Bengaluru: '/images/bikes/sports.jpg', Hyderabad: '/images/bikes/scooter.jpg',
 };
@@ -19,13 +21,14 @@ export function BikeCard({ bike, dates }: { bike: Bike; dates?: { starts_at?: st
     const bookQuery = dates?.starts_at && dates?.ends_at
         ? `?starts_at=${encodeURIComponent(dates.starts_at)}&ends_at=${encodeURIComponent(dates.ends_at)}` : '';
     const available = bike.status === 'available';
+    const isCar = bike.vehicle_type === 'car';
     return (
         <article className="rfx-card rfx-card-hover group flex flex-col overflow-hidden">
-            <Link href={`/bikes/${bike.id}`} className="relative block overflow-hidden">
+            <Link href={vehiclePath(bike)} className="relative block overflow-hidden">
                 <img src={bike.image_url} alt={bike.name} loading="lazy"
                     className="aspect-[16/10] w-full object-cover transition duration-500 group-hover:scale-[1.06]" />
                 <span className="absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-[#001233]/55 to-transparent" />
-                <span className="absolute left-3.5 top-3.5"><Badge value={bike.status} /></span>
+                <span className="absolute left-3.5 top-3.5 flex gap-1.5"><Badge value={bike.status} /><VehicleBadge type={bike.vehicle_type} /></span>
                 <span className="absolute right-3.5 top-3.5 rounded-full bg-white/92 px-2.5 py-1 text-[11px] font-extrabold uppercase tracking-wide text-[#0047ab] backdrop-blur">{c.name}</span>
                 <span className="absolute bottom-3 left-3.5 flex items-center gap-1.5 text-[13px] font-bold text-white">
                     <MapPin className="h-4 w-4 text-blue-300" /> {bike.store?.city} · {bike.store?.name?.split('—')[0]?.trim()}
@@ -33,14 +36,16 @@ export function BikeCard({ bike, dates }: { bike: Bike; dates?: { starts_at?: st
             </Link>
             <div className="flex flex-1 flex-col p-5">
                 <div className="flex items-start justify-between gap-3">
-                    <Link href={`/bikes/${bike.id}`} className="min-w-0 flex-1 text-[19px] font-black leading-snug tracking-tight text-[#001233] hover:text-[#0047ab]">{bike.name}</Link>
+                    <Link href={vehiclePath(bike)} className="min-w-0 flex-1 text-[19px] font-black leading-snug tracking-tight text-[#001233] hover:text-[#0047ab]">{bike.name}</Link>
                     <ComplianceIcons compliance={bike.compliance} size="sm" />
                 </div>
+                {isCar ? <CarSpecs bike={bike} className="mt-2" /> : (
                 <p className="mt-2 flex flex-wrap gap-x-3.5 gap-y-1 text-[13px] font-semibold text-slate-500">
                     <span className="flex items-center gap-1"><Fuel className="h-3.5 w-3.5 text-blue-600" />{bike.fuel === 'electric' ? 'Electric' : `${bike.cc ?? ''}cc petrol`}</span>
                     <span className="flex items-center gap-1"><Gauge className="h-3.5 w-3.5 text-blue-600" />{bike.odometer.toLocaleString('en-IN')} km</span>
                     <span>{bike.year} · {bike.transmission}</span>
-                </p>
+                </p>)}
+                {isCar && <RentalTermsLine bike={bike} />}
                 <div className="mt-4 flex items-end justify-between gap-3 border-t border-slate-100 pt-4">
                     <div>
                         <p className="text-[26px] font-black leading-none tracking-tight text-[#001233]">{inr(c.daily_price)}<span className="text-sm font-bold text-slate-400">/day</span></p>
@@ -49,9 +54,9 @@ export function BikeCard({ bike, dates }: { bike: Bike; dates?: { starts_at?: st
                     <p className="text-right text-xs font-bold leading-snug text-slate-400">Refundable<br />deposit <span className="text-sm font-black text-slate-700">{inr(c.deposit_amount)}</span></p>
                 </div>
                 <div className="mt-4 flex gap-2">
-                    <Link href={`/bikes/${bike.id}`} className="rfx-btn rfx-btn-outline flex-1 !px-4 !py-2.5">Details</Link>
+                    <Link href={vehiclePath(bike)} className="rfx-btn rfx-btn-outline flex-1 !px-4 !py-2.5">Details</Link>
                     {available
-                        ? <Link href={`/bikes/${bike.id}/book${bookQuery}`} className="rfx-btn rfx-btn-primary flex-1 !px-4 !py-2.5">Book now <ArrowRight className="h-4 w-4" /></Link>
+                        ? <Link href={`${vehiclePath(bike)}/book${bookQuery}`} className="rfx-btn rfx-btn-primary flex-1 !px-4 !py-2.5">Book now <ArrowRight className="h-4 w-4" /></Link>
                         : <span className="rfx-btn flex-1 cursor-not-allowed bg-slate-100 !px-4 !py-2.5 text-slate-400">Not available</span>}
                 </div>
             </div>
@@ -60,11 +65,11 @@ export function BikeCard({ bike, dates }: { bike: Bike; dates?: { starts_at?: st
 }
 
 interface HomeProps {
-    bikes: Paginator<Bike>; cities: string[];
+    bikes: Paginator<Bike>; cities: string[]; vehicle: 'bike' | 'car' | 'all';
     cityCounts: { city: string; total: number }[];
     categories: (Category & { bikes_count?: number })[];
-    filters: { city?: string; category?: string; q?: string; starts_at?: string; ends_at?: string; sort?: string };
-    stats: { bikes: number; total_bikes: number; stores: number; cities: number; from_hourly: number };
+    filters: { city?: string; category?: string; q?: string; starts_at?: string; ends_at?: string; sort?: string; vehicle?: string; fuel?: string; transmission?: string; seats?: string; driver?: string };
+    stats: { bikes: number; total_bikes: number; cars_available?: number; bikes_available?: number; stores: number; cities: number; from_hourly: number };
 }
 
 const dtLocal = (d: Date) => {
@@ -72,7 +77,10 @@ const dtLocal = (d: Date) => {
     return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
 };
 
-export default function Home({ bikes, cities, cityCounts, categories, filters, stats }: HomeProps) {
+export default function Home({ bikes, cities, cityCounts, categories, filters, stats, vehicle = 'bike' }: HomeProps) {
+    const isCar = vehicle === 'car';
+    const noun = isCar ? 'car' : 'bike';
+    const nouns = isCar ? 'cars' : 'bikes';
     const { settings } = usePage<SharedProps>().props;
     const tomorrow = new Date(); tomorrow.setDate(tomorrow.getDate() + 1); tomorrow.setHours(10, 0, 0, 0);
     const dayAfter = new Date(tomorrow); dayAfter.setDate(dayAfter.getDate() + 1);
@@ -90,15 +98,16 @@ export default function Home({ bikes, cities, cityCounts, categories, filters, s
     };
     const search = () => {
         if (invalidWindow) return;
-        go({ q: q || undefined, city: city || undefined, category: filters.category || undefined, starts_at: startsAt, ends_at: endsAt, sort: filters.sort });
+        go({ vehicle, q: q || undefined, city: city || undefined, category: filters.category || undefined, starts_at: startsAt, ends_at: endsAt, sort: filters.sort, fuel: filters.fuel, transmission: filters.transmission, seats: filters.seats, driver: filters.driver });
     };
-    const hasFilters = Boolean(filters.city || filters.category || filters.q);
+    const switchVehicle = (v: string) => go({ vehicle: v, city: filters.city, starts_at: filters.starts_at, ends_at: filters.ends_at });
+    const hasFilters = Boolean(filters.city || filters.category || filters.q || filters.fuel || filters.transmission || filters.seats || filters.driver);
     const minDaily = Math.min(...categories.map((c) => Number(c.daily_price)));
 
     return (
         <PublicLayout>
-            <Head title="Rent bikes by the hour, day or week">
-                <meta name="description" content={`Rent bikes by the hour, day or week in ${cities.join(', ')} — from ${inr(stats.from_hourly)}/hour, best-price billing, refundable deposit, doorstep delivery.`} />
+            <Head title={isCar ? "Rent cars by the hour, day or week" : "Rent bikes by the hour, day or week"}>
+                <meta name="description" content={`Rent ${nouns} by the hour, day or week in ${cities.join(', ')} — from ${inr(stats.from_hourly)}/hour, best-price billing, refundable deposit, doorstep delivery.`} />
                 <link rel="canonical" href={typeof window !== 'undefined' ? `${window.location.origin}/` : '/'} />
                 <script type="application/ld+json">{JSON.stringify({
                     '@context': 'https://schema.org',
@@ -119,7 +128,7 @@ export default function Home({ bikes, cities, cityCounts, categories, filters, s
 
             {/* ---------- Hero ---------- */}
             <section className="relative overflow-hidden bg-[#001233] text-white">
-                <img src="/images/bikes/cruiser.jpg" fetchPriority="high" alt="Royal Enfield cruiser available on RideFlow"
+                <img src={isCar ? '/images/cars/creta.jpg' : '/images/bikes/cruiser.jpg'} fetchPriority="high" alt={isCar ? 'Hyundai Creta SUV available on RideFlow' : 'Royal Enfield cruiser available on RideFlow'}
                     className="absolute inset-0 h-full w-full object-cover object-[72%_center] opacity-90" />
                 <div className="rfx-hero-overlay absolute inset-0" />
                 <div className="rfx-hero-fade absolute inset-0" />
@@ -127,15 +136,16 @@ export default function Home({ bikes, cities, cityCounts, categories, filters, s
                 <div className="rfx-wrap relative pb-36 pt-14 sm:pt-20 lg:pb-44 lg:pt-24">
                     <p className="rfx-eyebrow bg-white/12 text-blue-200 ring-1 ring-white/25 backdrop-blur">
                         <span className="rfx-live-dot h-2 w-2 rounded-full bg-emerald-400" />
-                        {stats.bikes} bikes ready to ride · {stats.cities} cities · from {inr(stats.from_hourly)}/hour
+                        {stats.bikes} {nouns} ready {isCar ? 'to drive' : 'to ride'} · {stats.cities} cities · from {inr(stats.from_hourly)}/hour
                     </p>
-                    <h1 className="rfx-h1 mt-6 max-w-3xl">Rent a bike.<br /><span className="rf-han-text-gradient">Own the road.</span></h1>
+                    <h1 className="rfx-h1 mt-6 max-w-3xl">{isCar ? <>Rent a car.<br /><span className="rf-han-text-gradient">Own the road.</span></> : <>Rent a bike.<br /><span className="rf-han-text-gradient">Own the road.</span></>}</h1>
                     <p className="mt-5 max-w-xl text-base leading-relaxed text-blue-100/90 sm:text-lg">
-                        Scooters for the city run, cruisers for the highway, electrics for the silent glide —
-                        from verified local stores, with honest hourly, daily and weekly pricing.
+                        {isCar
+                            ? 'Hatchbacks for the city, SUVs and Innovas for the family, luxury and electrics too — self-drive or with a driver, included km on every trip.'
+                            : 'Scooters for the city run, cruisers for the highway, electrics for the silent glide — from verified local stores, with honest hourly, daily and weekly pricing.'}
                     </p>
                     <ul className="mt-7 flex flex-wrap gap-x-6 gap-y-2.5 text-sm font-bold text-white">
-                        {['No login to browse', 'Best-price billing', 'Helmet included', 'Refundable deposit'].map((t) => (
+                        {(isCar ? ['No login to browse', 'Self-drive or with driver', 'Included km/day', 'Refundable deposit'] : ['No login to browse', 'Best-price billing', 'Helmet included', 'Refundable deposit']).map((t) => (
                             <li key={t} className="flex items-center gap-2"><BadgeCheck className="h-[18px] w-[18px] text-emerald-400" /> {t}</li>
                         ))}
                     </ul>
@@ -146,12 +156,21 @@ export default function Home({ bikes, cities, cityCounts, categories, filters, s
             <div className="rfx-wrap relative z-10 -mt-28 lg:-mt-32">
                 <form onSubmit={(e) => { e.preventDefault(); search(); }}
                     className="rounded-[24px] bg-white p-4 shadow-[0_32px_64px_-20px_rgba(0,18,51,.45)] ring-1 ring-slate-200/60 sm:p-5">
+                    <div className="mb-4 grid grid-cols-2 gap-1.5 rounded-2xl bg-slate-100 p-1.5 sm:max-w-md" role="tablist" aria-label="Vehicle type">
+                        {([['bike', BikeIcon, 'Bikes', stats.bikes_available], ['car', Car, 'Cars', stats.cars_available]] as const).map(([v, Icon, label, count]) => (
+                            <button key={v} type="button" role="tab" aria-selected={vehicle === v} onClick={() => switchVehicle(v)}
+                                className={`flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-black transition ${vehicle === v ? 'bg-[#0047ab] text-white shadow-[0_10px_24px_-10px_rgba(0,71,171,.9)]' : 'text-slate-600 hover:bg-white hover:text-[#0047ab]'}`}>
+                                <Icon className="h-4.5 w-4.5" /> {label}
+                                {typeof count === 'number' && <span className={`rounded-full px-2 py-0.5 text-[11px] font-extrabold ${vehicle === v ? 'bg-white/20 text-white' : 'bg-blue-100 text-[#0047ab]'}`}>{count} ready</span>}
+                            </button>
+                        ))}
+                    </div>
                     <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-[1.25fr_1fr_1.1fr_1.1fr_auto]">
                         <label className="block">
-                            <span className="rfx-label">Search bike</span>
+                            <span className="rfx-label">Search {noun}</span>
                             <span className="relative block">
                                 <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-                                <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Activa, Duke, Classic 350…"
+                                <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={isCar ? 'Creta, Innova, Swift…' : 'Activa, Duke, Classic 350…'}
                                     className="rfx-input !pl-10" />
                             </span>
                         </label>
@@ -171,7 +190,7 @@ export default function Home({ bikes, cities, cityCounts, categories, filters, s
                             <input type="datetime-local" value={endsAt} onChange={(e) => setEndsAt(e.target.value)} className="rfx-input" />
                         </label>
                         <button disabled={invalidWindow} className="rfx-btn rfx-btn-primary self-end !px-7 !py-[13px] md:col-span-2 xl:col-span-1">
-                            <Search className="h-4 w-4" /> Search bikes
+                            <Search className="h-4 w-4" /> Search {nouns}
                         </button>
                     </div>
                     {invalidWindow
@@ -184,7 +203,7 @@ export default function Home({ bikes, cities, cityCounts, categories, filters, s
 
                 <dl className="mt-8 grid grid-cols-2 gap-3 sm:grid-cols-4">
                     {[
-                        [`${stats.bikes}`, 'Bikes available now'],
+                        [`${stats.bikes}`, isCar ? 'Cars available now' : 'Bikes available now'],
                         [`${stats.stores}`, 'Verified local stores'],
                         [`${stats.cities}`, 'Cities served'],
                         [inr(stats.from_hourly), 'Starting price / hour'],
@@ -201,20 +220,20 @@ export default function Home({ bikes, cities, cityCounts, categories, filters, s
             <section id="categories" className="rfx-wrap scroll-mt-28 pt-16">
                 <div className="flex flex-wrap items-end justify-between gap-3">
                     <div>
-                        <p className="rfx-eyebrow bg-blue-50 text-[#0047ab]">Categories</p>
-                        <h2 className="rfx-h2 mt-3">Pick your kind of ride</h2>
+                        <p className="rfx-eyebrow bg-blue-50 text-[#0047ab]">{isCar ? 'Car categories' : 'Categories'}</p>
+                        <h2 className="rfx-h2 mt-3">{isCar ? 'Pick your kind of car' : 'Pick your kind of ride'}</h2>
                     </div>
                     <p className="rfx-sub max-w-sm">One honest price per category — set by the platform, same at every store.</p>
                 </div>
-                <div className="no-scrollbar -mx-4 mt-7 flex gap-4 overflow-x-auto px-4 pb-2 sm:mx-0 sm:grid sm:grid-cols-3 sm:overflow-visible sm:px-0 lg:grid-cols-5">
+                <div className="no-scrollbar -mx-4 mt-7 flex gap-4 overflow-x-auto px-4 pb-2 sm:mx-0 sm:grid sm:grid-cols-3 sm:overflow-visible sm:px-0 lg:grid-cols-6">
                     {categories.map((c) => (
-                        <button key={c.id} onClick={() => go({ category: String(c.id), city: filters.city, starts_at: filters.starts_at, ends_at: filters.ends_at })}
+                        <button key={c.id} onClick={() => go({ vehicle, category: String(c.id), city: filters.city, starts_at: filters.starts_at, ends_at: filters.ends_at })}
                             className={`group relative w-[210px] shrink-0 overflow-hidden rounded-[20px] text-left ring-1 transition sm:w-auto ${String(filters.category) === String(c.id) ? 'ring-4 ring-[#0047ab]' : 'ring-slate-200/70 hover:ring-[#0047ab]/50'}`}>
-                            <img src={categoryImage(c.slug)} alt={c.name} loading="lazy" className="aspect-[4/5] w-full object-cover transition duration-500 group-hover:scale-[1.07] sm:aspect-[4/5]" />
+                            <img src={categoryImage(c.slug, vehicle)} alt={c.name} loading="lazy" className="aspect-[4/5] w-full object-cover transition duration-500 group-hover:scale-[1.07] sm:aspect-[4/5]" />
                             <span className="absolute inset-0 bg-gradient-to-t from-[#001233]/92 via-[#001233]/25 to-transparent" />
                             <span className="absolute inset-x-0 bottom-0 p-4 text-white">
                                 <span className="block text-lg font-black tracking-tight">{c.name}</span>
-                                <span className="mt-0.5 block text-[13px] font-bold text-blue-200">{c.bikes_count ?? 0} bikes · from {inr(c.daily_price)}/day</span>
+                                <span className="mt-0.5 block text-[13px] font-bold text-blue-200">{c.bikes_count ?? 0} {nouns} · from {inr(c.daily_price)}/day{c.km_per_day ? ` · ${c.km_per_day} km/day` : ''}</span>
                             </span>
                         </button>
                     ))}
@@ -226,13 +245,13 @@ export default function Home({ bikes, cities, cityCounts, categories, filters, s
                 <div className="flex flex-wrap items-end justify-between gap-4">
                     <div>
                         <p className="rfx-eyebrow bg-blue-50 text-[#0047ab]">Fleet</p>
-                        <h2 className="rfx-h2 mt-3">{filters.city ? `Bikes in ${filters.city}` : 'Bikes near you'}</h2>
-                        <p className="rfx-sub mt-1.5">{bikes.total} bike{bikes.total === 1 ? '' : 's'} from {stats.stores} stores · PUC, insurance & RC status on every card</p>
+                        <h2 className="rfx-h2 mt-3">{filters.city ? `${isCar ? 'Cars' : 'Bikes'} in ${filters.city}` : isCar ? 'Cars near you' : 'Bikes near you'}</h2>
+                        <p className="rfx-sub mt-1.5">{bikes.total} {bikes.total === 1 ? noun : nouns} from {stats.stores} stores · PUC, insurance & RC status on every card{isCar ? ' · seats, AC, fuel & included km upfront' : ''}</p>
                     </div>
                     <label className="flex items-center gap-2 text-sm font-bold text-slate-600">
                         Sort
                         <select value={filters.sort ?? 'recommended'}
-                            onChange={(e) => go({ city: filters.city, category: filters.category, q: filters.q, starts_at: filters.starts_at, ends_at: filters.ends_at, sort: e.target.value })}
+                            onChange={(e) => go({ vehicle, city: filters.city, category: filters.category, q: filters.q, starts_at: filters.starts_at, ends_at: filters.ends_at, sort: e.target.value, fuel: filters.fuel, transmission: filters.transmission, seats: filters.seats, driver: filters.driver })}
                             className="rfx-input !w-auto !py-2.5">
                             <option value="recommended">Recommended</option>
                             <option value="price_low">Price: low to high</option>
@@ -243,37 +262,60 @@ export default function Home({ bikes, cities, cityCounts, categories, filters, s
                 </div>
 
                 <div className="no-scrollbar -mx-4 mt-6 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:flex-wrap sm:px-0">
-                    <button onClick={() => go({ starts_at: filters.starts_at, ends_at: filters.ends_at })}
-                        className={`rfx-chip ${!hasFilters ? 'bg-[#001233] text-white' : 'bg-white text-slate-700 ring-1 ring-slate-200 hover:ring-[#0047ab]'}`}>All bikes</button>
+                    <button onClick={() => go({ vehicle, starts_at: filters.starts_at, ends_at: filters.ends_at })}
+                        className={`rfx-chip ${!hasFilters ? 'bg-[#001233] text-white' : 'bg-white text-slate-700 ring-1 ring-slate-200 hover:ring-[#0047ab]'}`}>All {nouns}</button>
                     {categories.map((c) => (
-                        <button key={c.id} onClick={() => go({ category: String(c.id), city: filters.city, starts_at: filters.starts_at, ends_at: filters.ends_at })}
+                        <button key={c.id} onClick={() => go({ vehicle, category: String(c.id), city: filters.city, starts_at: filters.starts_at, ends_at: filters.ends_at })}
                             className={`rfx-chip ${String(filters.category) === String(c.id) ? 'bg-[#0047ab] text-white shadow-[0_10px_24px_-10px_rgba(0,71,171,.8)]' : 'bg-white text-slate-700 ring-1 ring-slate-200 hover:ring-[#0047ab]'}`}>
                             {c.name} · {inr(c.daily_price)}/day
                         </button>
                     ))}
                     {filters.city && (
-                        <button onClick={() => go({ category: filters.category, starts_at: filters.starts_at, ends_at: filters.ends_at })}
+                        <button onClick={() => go({ vehicle, category: filters.category, starts_at: filters.starts_at, ends_at: filters.ends_at })}
                             className="rfx-chip bg-blue-50 text-[#0047ab] ring-1 ring-blue-200">
                             <MapPin className="h-3.5 w-3.5" /> {filters.city} <X className="h-3.5 w-3.5" />
                         </button>
                     )}
                     {filters.q && (
-                        <button onClick={() => go({ city: filters.city, category: filters.category, starts_at: filters.starts_at, ends_at: filters.ends_at })}
+                        <button onClick={() => go({ vehicle, city: filters.city, category: filters.category, starts_at: filters.starts_at, ends_at: filters.ends_at })}
                             className="rfx-chip bg-blue-50 text-[#0047ab] ring-1 ring-blue-200">“{filters.q}” <X className="h-3.5 w-3.5" /></button>
                     )}
                 </div>
 
+                {isCar && (
+                    <div className="mt-3 flex flex-wrap items-center gap-2">
+                        <span className="text-xs font-extrabold uppercase tracking-wider text-slate-400">Filter cars</span>
+                        {([
+                            ['seats', 'Seats', [['5', '5+ seats'], ['7', '7 seats']]],
+                            ['fuel', 'Fuel', [['petrol', 'Petrol'], ['diesel', 'Diesel'], ['cng', 'CNG'], ['electric', 'Electric']]],
+                            ['transmission', 'Gearbox', [['automatic', 'Automatic'], ['manual', 'Manual']]],
+                        ] as const).map(([key, label, opts]) => (
+                            <select key={key} aria-label={label} value={(filters as any)[key] ?? ''}
+                                onChange={(e) => go({ vehicle, city: filters.city, category: filters.category, q: filters.q, starts_at: filters.starts_at, ends_at: filters.ends_at, sort: filters.sort, fuel: filters.fuel, transmission: filters.transmission, seats: filters.seats, driver: filters.driver, [key]: e.target.value || undefined })}
+                                className="rfx-input !w-auto !py-2 !text-[13px]">
+                                <option value="">{label}: any</option>
+                                {opts.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                            </select>
+                        ))}
+                        <button onClick={() => go({ vehicle, city: filters.city, category: filters.category, starts_at: filters.starts_at, ends_at: filters.ends_at, fuel: filters.fuel, transmission: filters.transmission, seats: filters.seats, driver: filters.driver === '1' ? undefined : '1' })}
+                            className={`rfx-chip ${filters.driver === '1' ? 'bg-[#0047ab] text-white' : 'bg-white text-slate-700 ring-1 ring-slate-200 hover:ring-[#0047ab]'}`}>
+                            With driver available
+                        </button>
+                        {hasFilters && <button onClick={() => go({ vehicle })} className="rfx-chip bg-blue-50 text-[#0047ab] ring-1 ring-blue-200">Clear filters <X className="h-3.5 w-3.5" /></button>}
+                    </div>
+                )}
+
                 {bikes.data.length === 0 ? (
                     <div className="rfx-card mt-6">
-                        <Empty text="No bikes match that search yet — try another city or category." />
-                        <p className="pb-8 text-center"><button onClick={() => go({})} className="rfx-btn rfx-btn-primary">Show all bikes</button></p>
+                        <Empty text={`No ${nouns} match that search yet — try another city or category.`} />
+                        <p className="pb-8 text-center"><button onClick={() => go({ vehicle })} className="rfx-btn rfx-btn-primary">Show all {nouns}</button></p>
                     </div>
                 ) : (
                     <div className="mt-6 grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
                         {bikes.data.map((b) => <BikeCard key={b.id} bike={b} dates={filters} />)}
                     </div>
                 )}
-                <div className="rfx-card mt-6"><Pagination paginator={bikes} label="bikes" /></div>
+                <div className="rfx-card mt-6"><Pagination paginator={bikes} label={nouns} /></div>
             </section>
 
             {/* ---------- How it works ---------- */}
@@ -303,15 +345,15 @@ export default function Home({ bikes, cities, cityCounts, categories, filters, s
                 <h2 className="rfx-h2 mt-3">Where India is riding</h2>
                 <div className="mt-7 grid gap-4 md:grid-cols-3">
                     {cityCounts.map(({ city: c, total }) => (
-                        <Link key={c} href={`/bike-rental/${c.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`}
+                        <Link key={c} href={`/${isCar ? 'car-rental' : 'bike-rental'}/${c.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`}
                             className="group relative block overflow-hidden rounded-[24px] ring-1 ring-slate-200/70">
-                            <img src={cityImages[c] ?? '/images/bikes/default.jpg'} alt={`Bike rental in ${c}`} loading="lazy"
+                            <img src={cityImages[c] ?? '/images/bikes/default.jpg'} alt={`${isCar ? 'Car' : 'Bike'} rental in ${c}`} loading="lazy"
                                 className="aspect-[16/10] w-full object-cover transition duration-500 group-hover:scale-[1.06]" />
                             <span className="absolute inset-0 bg-gradient-to-t from-[#001233]/92 via-[#001233]/20 to-transparent" />
                             <span className="absolute inset-x-0 bottom-0 flex items-end justify-between p-5 text-white">
                                 <span>
                                     <span className="block text-2xl font-black tracking-tight">{c}</span>
-                                    <span className="mt-0.5 block text-sm font-bold text-blue-200">{total} bikes · from {inr(minDaily)}/day</span>
+                                    <span className="mt-0.5 block text-sm font-bold text-blue-200">{total} {nouns} · from {inr(minDaily)}/day</span>
                                 </span>
                                 <span className="grid h-10 w-10 place-items-center rounded-full bg-white text-[#0047ab] transition group-hover:translate-x-1"><ArrowRight className="h-5 w-5" /></span>
                             </span>

@@ -76,8 +76,9 @@ class RideFlowPhase4Test extends TestCase {
         $s = $svc->summary($deccan->id);
         $this->assertEquals(round($s['gross'] * 0.12, 2), $s['commission']);
         $this->assertEquals(round($s['gross'] - $s['commission'], 2), $s['vendor_net']);
-        $this->assertEquals(round($s['rental_income'] + $s['delivery_income'] + $s['extra_hours_income']
-            + $s['damage_deductions'] - $s['early_return_refunds'], 2), $s['gross']);
+        // Phase 8: gross also includes driver charge + extra-km income.
+        $this->assertEquals(round($s['rental_income'] + $s['driver_income'] + $s['delivery_income'] + $s['extra_hours_income']
+            + $s['extra_km_income'] + $s['damage_deductions'] - $s['early_return_refunds'], 2), $s['gross']);
         $pending = $svc->pendingPayout($deccan);
         $this->assertEquals(4000, $pending['payouts_paid']);
         $this->assertEquals(round($pending['all_time_net'] - 4000, 2), $pending['pending_balance']);

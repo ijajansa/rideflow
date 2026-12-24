@@ -5,7 +5,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { GpsMap, MapLegend, stateColor, stateLabel } from '@/components/gps-map';
-import { Badge, Empty, PageHead } from '@/components/rideflow-ui';
+import { Badge, Empty, PageHead, VehicleBadge } from '@/components/rideflow-ui';
 import PanelLayout from '@/layouts/panel-layout';
 import type { FleetBike, GpsAlertRow } from '@/types';
 
@@ -20,6 +20,7 @@ export default function FleetMap({ base, fleet: initialFleet, simulated, config,
     const cities = useMemo(() => [...new Set(fleet.map((f) => f.store?.city).filter(Boolean))] as string[], [fleet]);
     const [city, setCity] = useState<string>(initialCity && cities.includes(initialCity) ? initialCity : (cities[0] ?? 'All'));
     const [stateFilter, setStateFilter] = useState('all');
+    const [vehicleFilter, setVehicleFilter] = useState('all');
     const [q, setQ] = useState('');
     const [selectedId, setSelectedId] = useState<number | null>(null);
 
@@ -36,6 +37,7 @@ export default function FleetMap({ base, fleet: initialFleet, simulated, config,
 
     const inCity = fleet.filter((f) => city === 'All' || f.store?.city === city);
     const visible = inCity.filter((f) =>
+        (vehicleFilter === 'all' || (f.vehicle_type ?? 'bike') === vehicleFilter) &&
         (stateFilter === 'all' || f.state === stateFilter) &&
         (!q || `${f.name} ${f.registration_number} ${f.gps_device_id ?? ''}`.toLowerCase().includes(q.toLowerCase())));
     const markers = visible.filter((f) => f.location).map((f) => ({
@@ -93,9 +95,13 @@ export default function FleetMap({ base, fleet: initialFleet, simulated, config,
                         {s === 'all' ? `All (${inCity.length})` : `${stateLabel[s]} (${counts[s] ?? 0})`}
                     </button>
                 ))}
+                {[['all','Bikes + cars'],['bike','Bikes'],['car','Cars']].map(([v,label]) => (
+                    <button key={v} onClick={() => setVehicleFilter(v)}
+                        className={`rfx-chip !px-3.5 !py-1.5 !text-[13px] ${vehicleFilter === v ? 'bg-[#001233] text-white' : 'bg-white text-slate-600 ring-1 ring-slate-200 hover:ring-[#0047ab]'}`}>{label}</button>
+                ))}
                 <label className="relative block w-full min-w-[220px] flex-1 sm:max-w-xs xl:ml-auto">
                     <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-                    <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search bike / reg / device…"
+                    <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search vehicle / reg / device…"
                         className="rf-input !rounded-full !pl-10" />
                 </label>
             </div>
@@ -120,7 +126,7 @@ export default function FleetMap({ base, fleet: initialFleet, simulated, config,
                             <img src={selected.image_url} alt="" className="h-16 w-24 rounded-xl object-cover" />
                             <div className="min-w-[180px] flex-1">
                                 <p className="flex flex-wrap items-center gap-2 text-lg font-black tracking-tight">
-                                    {selected.name}
+                                    <VehicleBadge type={selected.vehicle_type} /> {selected.name}
                                     <span className="rf-badge text-white" style={{ background: stateColor[selected.state] }}>{stateLabel[selected.state]}</span>
                                     {selected.is_immobilised && <span className="rf-badge bg-violet-100 text-violet-800"><ShieldAlert className="h-3 w-3" /> Immobilised</span>}
                                 </p>
@@ -154,7 +160,7 @@ export default function FleetMap({ base, fleet: initialFleet, simulated, config,
                         <h2 className="border-b border-slate-100 px-5 py-4 font-black tracking-tight">
                             Fleet in {city === 'All' ? 'all cities' : city} <span className="text-slate-400">· {visible.length}</span>
                         </h2>
-                        {visible.length === 0 ? <Empty text="No bikes match this filter." /> : (
+                        {visible.length === 0 ? <Empty text="No vehicles match this filter." /> : (
                             <ul className="max-h-[520px] divide-y divide-slate-50 overflow-y-auto">
                                 {visible.map((f) => (
                                     <li key={f.id}>
@@ -163,7 +169,7 @@ export default function FleetMap({ base, fleet: initialFleet, simulated, config,
                                             className={`flex w-full cursor-pointer items-center gap-3 px-5 py-3.5 text-left transition hover:bg-blue-50/70 ${selected?.id === f.id ? 'bg-blue-50' : ''}`}>
                                             <span className="h-3 w-3 shrink-0 rounded-full ring-2 ring-white" style={{ background: stateColor[f.state] }} />
                                             <span className="min-w-0 flex-1">
-                                                <span className="block truncate text-sm font-extrabold text-slate-900">{f.name}
+                                                <span className="flex items-center gap-2 truncate text-sm font-extrabold text-slate-900"><VehicleBadge type={f.vehicle_type} />{f.name}
                                                     {f.is_immobilised && <span className="ml-2 rounded-full bg-violet-100 px-2 py-0.5 text-[10px] font-extrabold uppercase text-violet-800">Immobilised</span>}
                                                 </span>
                                                 <span className="block truncate text-xs font-semibold text-slate-500">

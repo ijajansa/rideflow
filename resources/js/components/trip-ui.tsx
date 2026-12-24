@@ -11,7 +11,7 @@ export function TripTimeline({ b }: { b: Booking }) {
         ['Booked', true],
         ['Confirmed', ['confirmed', 'on_trip', 'returned', 'settled', 'completed'].includes(b.status)],
         ['Trip started', !!b.trip_started_at],
-        ['Bike returned', !!b.trip_ended_at],
+        [b.vehicle_type === 'car' ? 'Car returned' : 'Bike returned', !!b.trip_ended_at],
         ['Deposit settled', !!b.settled_at],
         ['Completed', b.status === 'completed'],
     ] as const;
@@ -82,6 +82,13 @@ export function SettlementBreakup({ b, settlement }: { b: Booking; settlement: S
         <dl className="space-y-2.5 text-sm">
             <div className="flex justify-between"><dt className="font-semibold text-slate-500">Refundable deposit</dt><dd className="font-black">{inr(settlement.deposit)}</dd></div>
             <div className="flex justify-between"><dt className="font-semibold text-slate-500">Extra hours ({settlement.extra_hours}h)</dt><dd className="font-bold text-red-600">− {inr(settlement.extra_hours_amount)}</dd></div>
+            {(settlement.included_km != null || (settlement.extra_km ?? 0) > 0) && (
+                <div className="flex justify-between"><dt className="font-semibold text-slate-500">Km driven{settlement.driven_km != null ? ` (${settlement.driven_km} of ${settlement.included_km ?? 'unlimited'} included)` : ''}</dt>
+                    <dd className="font-bold text-slate-700">{settlement.included_km != null ? `${settlement.km_per_day ?? ''} km/day` : 'Unlimited'}</dd></div>
+            )}
+            {(settlement.extra_km ?? 0) > 0 && (
+                <div className="flex justify-between"><dt className="font-semibold text-slate-500">Extra km ({settlement.extra_km} km × {inr(settlement.extra_km_charge)})</dt><dd className="font-bold text-red-600">− {inr(settlement.extra_km_amount)}</dd></div>
+            )}
             <div className="flex justify-between"><dt className="font-semibold text-slate-500">Damage{settlement.accident_flag ? ' (accident)' : ''}</dt><dd className="font-bold text-red-600">− {inr(settlement.damage_amount)}</dd></div>
             {settlement.early_return_refund > 0 && (
                 <div className="flex justify-between"><dt className="font-semibold text-slate-500">Early-return refund</dt><dd className="font-bold text-emerald-600">+ {inr(settlement.early_return_refund)}</dd></div>

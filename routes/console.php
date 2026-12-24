@@ -43,3 +43,10 @@ Schedule::command('rideflow:gps-alerts')->everyFifteenMinutes();
 
 // Daily database backup (storage/app/backups) — copy off-server regularly.
 Schedule::command('rideflow:backup')->dailyAt('02:30');
+
+Artisan::command('rideflow:expire-marketplace', function (\App\Services\MarketplaceService $market) {
+    $counts = $market->expireStale();
+    $this->info("Marketplace expiry: {$counts['listings']} listing(s), {$counts['offers']} offer(s) expired.");
+})->purpose('Expire buy/sell listings and stale offers past their expiry');
+
+Schedule::command('rideflow:expire-marketplace')->dailyAt('03:15');

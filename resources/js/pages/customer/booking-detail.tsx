@@ -1,7 +1,7 @@
 import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
 import { Bell, CalendarCheck, KeyRound as KeyRoundIcon, CalendarClock, CheckCircle2, ExternalLink, Gauge, LocateFixed, Power, FileCheck2, Flag, Home, MapPin, PlayCircle, Printer, Store as StoreIcon, Truck, Upload, XCircle } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { Badge, ComplianceIcons, Empty, Field, Pagination } from '@/components/rideflow-ui';
+import { Badge, CarSpecs, ComplianceIcons, Empty, Field, Pagination, VehicleBadge } from '@/components/rideflow-ui';
 import PublicLayout from '@/layouts/public-layout';
 import { inr, titleCase } from '@/lib/format';
 import type { Booking, BookingSuccess, CustomerDocument, OverduePreview, Paginator, Settlement, SharedProps } from '@/types';
@@ -12,6 +12,7 @@ import { CustomerTabs, fmtDT } from './shared';
 
 export default function BookingDetail({ booking: b, documents, hasDocuments, settlement, overduePreview, documentsVerified }: { booking: Booking; documents: CustomerDocument[]; hasDocuments: boolean; settlement: Settlement; overduePreview?: OverduePreview | null; documentsVerified: boolean }) {
     const { settings } = usePage<SharedProps>().props;
+    const isCar = b.vehicle_type === 'car';
     const cancellable = ['pending', 'confirmed'].includes(b.status) && new Date(b.starts_at).getTime() > Date.now();
     const extForm = useForm({ new_ends_at: '', reason: '' });
     const [showExt, setShowExt] = useState(false);
@@ -25,7 +26,7 @@ export default function BookingDetail({ booking: b, documents, hasDocuments, set
                 <div className="flex flex-wrap items-end justify-between gap-3">
                     <div><h1 className="text-3xl font-black tracking-tight">{b.bike?.name}</h1>
                     <p className="mt-1 text-sm font-semibold text-slate-500">Booking {b.booking_code} · {b.source === 'walk_in' ? 'Walk-in' : 'Online'}</p></div>
-                    <span className="flex gap-1.5"><Badge value={b.status} /><Badge value={b.payment_status} /></span>
+                    <span className="flex flex-wrap gap-1.5"><VehicleBadge type={b.vehicle_type} />{isCar && <Badge value={b.driver_option} />}<Badge value={b.status} /><Badge value={b.payment_status} /></span>
                 </div>
                 <div className="mt-6 grid gap-6 lg:grid-cols-[1.15fr_.85fr]">
                     <div className="space-y-5">
@@ -43,11 +44,14 @@ export default function BookingDetail({ booking: b, documents, hasDocuments, set
                                         <dd className="mt-0.5 flex items-center gap-1.5 font-bold">{b.delivery_type === 'delivery' ? <><Home className="h-4 w-4 text-blue-600" /> Delivery to {b.delivery_address} {b.delivery_pincode}</> : <><StoreIcon className="h-4 w-4 text-blue-600" /> Self pickup from store</>}</dd></div>
                                     <div><dt className="font-extrabold uppercase tracking-wider text-slate-400 text-[11px]">Documents</dt>
                                         <dd className="mt-0.5 font-bold">{documentsVerified ? 'Aadhaar + licence verified' : hasDocuments ? 'Uploaded — verification pending' : <Link href="/my/documents" className="text-amber-600 underline">Upload Aadhaar + licence</Link>}</dd></div>
+                                    {isCar && <div><dt className="font-extrabold uppercase tracking-wider text-slate-400 text-[11px]">Driver & km</dt>
+                                        <dd className="mt-0.5 font-bold">{b.driver_option === 'with_driver' ? `With driver · ${inr(b.driver_charge)}` : 'Self-drive'}{b.included_km ? ` · ${b.included_km} km included (${b.km_per_day} km/day, extra ${inr(b.extra_km_charge)}/km)` : ''}</dd></div>}
                                 </dl>
+                                {isCar && b.bike && <CarSpecs bike={b.bike} className="mt-3" />}
                                 {b.status === 'cancelled' && <p className="mt-4 rounded-xl bg-red-50 px-4 py-3 text-sm font-semibold text-red-800">Cancelled{b.cancelled_at ? ` on ${fmtDT(b.cancelled_at)}` : ''} · cancellation charge {inr(b.cancellation_charge)} · refund {inr(b.refund_amount)}</p>}
                             </div>
                         </section>
-                        {b.status === 'on_trip' && <LiveLocationCard bookingId={b.id} bikeName={b.bike?.name ?? 'Your bike'} />}
+                        {b.status === 'on_trip' && <LiveLocationCard bookingId={b.id} bikeName={b.bike?.name ?? 'Your vehicle'} />}
                         {b.delivery_type === 'delivery' && (
                             <section className="rfx-card p-5 sm:p-6">
                                 <h2 className="flex items-center gap-2 text-lg font-black"><Truck className="h-5 w-5 text-blue-700" /> Delivery tracking</h2>
@@ -55,7 +59,7 @@ export default function BookingDetail({ booking: b, documents, hasDocuments, set
                                     {(b.delivery_tasks ?? []).map((task) => (
                                         <div key={task.id} className="rounded-2xl bg-slate-50 p-4 ring-1 ring-slate-100">
                                             <div className="flex flex-wrap items-center justify-between gap-2">
-                                                <b className="text-slate-900">{task.kind === 'delivery' ? 'Bike delivery to you' : 'Return pickup from you'}</b>
+                                                <b className="text-slate-900">{task.kind === 'delivery' ? `${isCar ? 'Car' : 'Bike'} delivery to you` : 'Return pickup from you'}</b>
                                                 <Badge value={task.status} />
                                             </div>
                                             <p className="mt-1 text-sm font-semibold text-slate-600">{task.status_label} · {fmtDT(task.scheduled_at)}</p>
@@ -101,8 +105,8 @@ export default function BookingDetail({ booking: b, documents, hasDocuments, set
                                 )}
                                 {b.status === 'confirmed' && (
                                     <div className="rounded-2xl bg-blue-50 p-4 ring-1 ring-blue-100">
-                                        <p className="font-black text-[#00285e]">Ready to ride?</p>
-                                        <p className="mt-0.5 text-sm font-semibold text-slate-600">At pickup, add 4 bike photos (front, back, left, right) and the odometer reading to start your trip.</p>
+                                        <p className="font-black text-[#00285e]">Ready to {isCar ? 'drive' : 'ride'}?</p>
+                                        <p className="mt-0.5 text-sm font-semibold text-slate-600">At pickup, add 4 {isCar ? 'car' : 'bike'} photos (front, back, left, right) and the odometer reading to start your trip.{isCar && b.driver_option === 'with_driver' ? ' Your driver will be assigned by the store.' : ''}</p>
                                         <Link href={`/my/bookings/${b.id}/trip/start`} className="rf-btn rf-btn-han mt-3"><PlayCircle className="h-4 w-4" /> Start trip</Link>
                                     </div>
                                 )}
@@ -128,13 +132,13 @@ export default function BookingDetail({ booking: b, documents, hasDocuments, set
                                     </div>
                                 )}
                                 {b.status === 'returned' && (
-                                    <p className="rounded-xl bg-violet-50 px-4 py-3 text-sm font-bold text-violet-800">Bike returned{b.trip_ended_at ? ` on ${fmtDT(b.trip_ended_at)}` : ''}. The store is checking the condition — your deposit settlement will appear here.</p>
+                                    <p className="rounded-xl bg-violet-50 px-4 py-3 text-sm font-bold text-violet-800">{isCar ? 'Car' : 'Bike'} returned{b.trip_ended_at ? ` on ${fmtDT(b.trip_ended_at)}` : ''}. The store is checking the condition — your deposit settlement will appear here.</p>
                                 )}
                                 <PhotoGrid photos={b.trip_photos} phase="start" />
                                 <PhotoGrid photos={b.trip_photos} phase="end" />
                                 {(b.start_odometer != null || b.end_odometer != null) && (
                                     <p className="text-sm font-semibold text-slate-600">Odometer: {b.start_odometer?.toLocaleString('en-IN') ?? '—'} km → {b.end_odometer?.toLocaleString('en-IN') ?? '—'} km
-                                        {b.start_odometer != null && b.end_odometer != null ? ` · ${(b.end_odometer - b.start_odometer).toLocaleString('en-IN')} km ridden` : ''}
+                                        {b.start_odometer != null && b.end_odometer != null ? ` · ${(b.end_odometer - b.start_odometer).toLocaleString('en-IN')} km ${isCar ? 'driven' : 'ridden'}` : ''}
                                         {b.start_fuel ? ` · Fuel ${b.start_fuel}` : ''}{b.end_fuel ? ` → ${b.end_fuel}` : ''}</p>
                                 )}
                                 <ExtensionList b={b} />
@@ -160,6 +164,8 @@ export default function BookingDetail({ booking: b, documents, hasDocuments, set
                         <dl className="mt-4 space-y-2.5 text-sm">
                             <div className="flex justify-between"><dt className="font-semibold text-slate-500">Rent ({b.price_breakdown})</dt><dd className="font-black">{inr(b.rent_amount)}</dd></div>
                             <div className="flex justify-between"><dt className="font-semibold text-slate-500">Delivery</dt><dd className="font-bold">{Number(b.delivery_charge) ? inr(b.delivery_charge) : 'Free'}</dd></div>
+                            {Number(b.driver_charge) > 0 && <div className="flex justify-between"><dt className="font-semibold text-slate-500">Driver</dt><dd className="font-bold">{inr(b.driver_charge)}</dd></div>}
+                            {b.included_km ? <div className="flex justify-between text-xs"><dt className="font-semibold text-slate-400">Included km</dt><dd className="font-extrabold text-[#0047ab]">{b.included_km} km · extra {inr(b.extra_km_charge)}/km</dd></div> : null}
                             <div className="flex justify-between"><dt className="font-semibold text-slate-500">Refundable deposit</dt><dd className="font-bold">{inr(b.deposit_amount)}</dd></div>
                             <div className="flex justify-between border-t border-slate-100 pt-3 text-base"><dt className="font-black">Total</dt><dd className="font-black text-[#0047ab]">{inr(b.total_amount)}</dd></div>
                             <div className="flex justify-between"><dt className="font-semibold text-slate-500">Paid</dt><dd className="font-bold text-emerald-600">{inr(b.amount_paid)}</dd></div>
@@ -196,7 +202,7 @@ function LiveLocationCard({ bookingId, bikeName }: { bookingId: number; bikeName
             <div className="flex flex-wrap items-center justify-between gap-2 px-5 pt-5 sm:px-6">
                 <h2 className="flex items-center gap-2 text-lg font-black tracking-tight">
                     <span className="rfx-live-dot grid h-8 w-8 place-items-center rounded-full bg-blue-50 text-[#0047ab]"><LocateFixed className="h-4 w-4" /></span>
-                    Your bike, live
+                    Your vehicle, live
                 </h2>
                 {data.simulated && <span className="rounded-full bg-amber-50 px-3 py-1 text-[11px] font-extrabold uppercase tracking-wide text-amber-700 ring-1 ring-amber-200">Demo GPS simulation</span>}
             </div>
@@ -217,7 +223,7 @@ function LiveLocationCard({ bookingId, bikeName }: { bookingId: number; bikeName
                         </div>
                     </>
                 ) : (
-                    <p className="text-sm font-semibold text-slate-500">Waiting for the first GPS update from your bike…</p>
+                    <p className="text-sm font-semibold text-slate-500">Waiting for the first GPS update from your vehicle…</p>
                 )}
             </div>
         </section>
@@ -238,10 +244,10 @@ function BookingSuccessPopup({ bookingId }: { bookingId: number }) {
         [CalendarCheck, 'Store confirmation',
             'Your booking stays pending until the store confirms it. We will notify you the moment it is confirmed.'],
         [success.delivery_type === 'delivery' ? Truck : KeyRoundIcon,
-            success.delivery_type === 'delivery' ? 'Doorstep delivery' : 'Pickup & ride',
+            success.delivery_type === 'delivery' ? 'Doorstep delivery' : success.vehicle_type === 'car' ? 'Pickup & drive' : 'Pickup & ride',
             success.delivery_type === 'delivery'
-                ? 'The bike will be delivered to your location at the pickup time. Track it on this page.'
-                : 'Start Trip appears here after confirmation — upload 4 bike photos at handover and ride.'],
+                ? `The ${success.vehicle_type === 'car' ? 'car' : 'bike'} will be delivered to your location at the pickup time. Track it on this page.`
+                : `Start Trip appears here after confirmation — upload 4 ${success.vehicle_type === 'car' ? 'car' : 'bike'} photos at handover${success.driver_option === 'with_driver' ? '; your driver will be assigned by the store' : ''}.`],
     ] as const;
     return (
         <div className="fixed inset-0 z-[70] grid place-items-center bg-[#001233]/70 p-4 backdrop-blur-sm" role="dialog" aria-modal="true" aria-label="Booking successful">
@@ -264,6 +270,7 @@ function BookingSuccessPopup({ bookingId }: { bookingId: number }) {
                     <p className="text-center text-sm font-semibold text-slate-600">
                         <b className="text-slate-900">{success.bike}</b> · {success.store}, {success.city}<br />
                         {fmtDT(success.starts_at)} → {fmtDT(success.ends_at)} · Total {inr(success.total)}
+                        {success.vehicle_type === 'car' && <><br />{success.driver_option === 'with_driver' ? `With driver (${inr(success.driver_charge)})` : 'Self-drive'}{success.included_km ? ` · ${success.included_km} km included` : ''}</>}
                     </p>
                     <ol className="mt-5 space-y-3.5">
                         {steps.map(([Icon, title, text], i) => (

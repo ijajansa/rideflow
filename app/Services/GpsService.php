@@ -244,7 +244,7 @@ class GpsService {
                 : ($overdue ? 'overdue' : ($offline ? 'offline' : ($b->status === 'on_trip' ? 'on_trip' : $b->status)));
             return [
                 'id' => $b->id, 'name' => $b->name, 'registration_number' => $b->registration_number,
-                'status' => $b->status, 'state' => $state, 'category' => $b->category?->name,
+                'status' => $b->status, 'state' => $state, 'category' => $b->category?->name, 'vehicle_type' => $b->vehicle_type ?? 'bike',
                 'image_url' => $b->image_url, 'gps_device_id' => $b->gps_device_id,
                 'is_immobilised' => (bool) $b->is_immobilised,
                 'store' => $b->store ? ['id' => $b->store->id, 'name' => $b->store->name, 'city' => $b->store->city,

@@ -1,7 +1,7 @@
 import { Head, Link, router } from '@inertiajs/react';
 import { AlertTriangle, BarChart3, Download, FileCheck2, History, IndianRupee, Radar, XCircle } from 'lucide-react';
 import { useState } from 'react';
-import { Badge, Empty, PageHead, Stat } from '@/components/rideflow-ui';
+import { Badge, Empty, PageHead, Stat, VehicleBadge } from '@/components/rideflow-ui';
 import PanelLayout from '@/layouts/panel-layout';
 import { inr, titleCase } from '@/lib/format';
 import { fmtDT } from '../../customer/shared';
@@ -10,9 +10,9 @@ interface Row { label: string; bookings: number; gross: number }
 interface Report {
     range: { from: string; to: string; days: number };
     totals: Record<string, number>;
-    by_status: Row[]; by_source: Row[]; by_store: Row[]; by_category: Row[];
+    by_status: Row[]; by_source: Row[]; by_store: Row[]; by_category: Row[]; by_vehicle_type?: Row[];
     revenue_trend: { date: string; label: string; bookings: number; revenue: number }[];
-    utilisation: { bike_id: number; bike: string; registration: string; store?: string; city?: string; category?: string; status: string; bookings: number; booked_hours: number; utilisation_percent: number; revenue: number }[];
+    utilisation: { bike_id: number; vehicle_type?: string; bike: string; registration: string; store?: string; city?: string; category?: string; status: string; bookings: number; booked_hours: number; utilisation_percent: number; revenue: number }[];
     top_bikes: Report['utilisation'];
     top_customers: { label: string; phone?: string; bookings: number; gross: number }[];
     doc_aging: Record<string, number>;
@@ -87,9 +87,9 @@ export default function Reports({ report, filters, isAdmin }: { report: Report; 
             </div>
 
             <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-                <Stat accent label="Revenue (gross)" value={inr(t.revenue)} hint={`${t.earning_bookings} earning bookings · rent ${inr(t.rent)} + delivery ${inr(t.delivery)}`} />
+                <Stat accent label="Revenue (gross)" value={inr(t.revenue)} hint={`${t.earning_bookings} earning bookings (${t.bike_bookings ?? 0} bikes · ${t.car_bookings ?? 0} cars) · rent ${inr(t.rent)} + delivery ${inr(t.delivery)} + driver ${inr(t.driver_amount ?? 0)}`} />
                 <Stat label="Total bookings" value={t.bookings} hint={`${t.cancellations} cancelled (${t.cancellation_rate_percent}%)`} />
-                <Stat label="Extra hours + damage" value={inr(t.extra_hours_amount + t.damage_amount)} hint={`${t.extra_hours} extra hours ${inr(t.extra_hours_amount)} · damage ${inr(t.damage_amount)}`} />
+                <Stat label="Extra hours + km + damage" value={inr(t.extra_hours_amount + (t.extra_km_amount ?? 0) + t.damage_amount)} hint={`${t.extra_hours} extra hrs ${inr(t.extra_hours_amount)} · ${t.extra_km ?? 0} extra km ${inr(t.extra_km_amount ?? 0)} · damage ${inr(t.damage_amount)}`} />
                 <Stat label="Pending verification" value={t.pending_verification} hint={`${t.gps_alerts_open} open GPS alerts · deposit refunds ${inr(t.deposit_refunds)}`} />
             </div>
 
@@ -120,17 +120,18 @@ export default function Reports({ report, filters, isAdmin }: { report: Report; 
                 <BreakTable title="Bookings by source" rows={report.by_source} empty="No bookings in this range." />
                 <BreakTable title="Bookings by store" rows={report.by_store} empty="No bookings in this range." />
                 <BreakTable title="Bookings by category" rows={report.by_category} empty="No bookings in this range." />
+                <BreakTable title="Bikes vs cars" rows={report.by_vehicle_type ?? []} empty="No bookings in this range." />
             </div>
 
             {/* Utilisation */}
             <div className="rf-card mt-6 overflow-hidden">
-                <h2 className="px-5 pt-5 font-black">Bike utilisation <span className="text-sm font-semibold text-slate-400">— booked hours ÷ hours in range, top 15</span></h2>
-                {report.utilisation.length === 0 ? <Empty text="No bikes in scope yet." /> : (
+                <h2 className="px-5 pt-5 font-black">Vehicle utilisation <span className="text-sm font-semibold text-slate-400">— booked hours ÷ hours in range, top 15</span></h2>
+                {report.utilisation.length === 0 ? <Empty text="No vehicles in scope yet." /> : (
                     <div className="rf-table-wrap mt-2"><table className="rf-table">
-                        <thead><tr><th className="rf-th">Bike</th><th className="rf-th">Store</th><th className="rf-th">Bookings</th><th className="rf-th">Booked hours</th><th className="rf-th">Utilisation</th><th className="rf-th text-right">Revenue</th></tr></thead>
+                        <thead><tr><th className="rf-th">Vehicle</th><th className="rf-th">Store</th><th className="rf-th">Bookings</th><th className="rf-th">Booked hours</th><th className="rf-th">Utilisation</th><th className="rf-th text-right">Revenue</th></tr></thead>
                         <tbody>{report.utilisation.map((u) => (
                             <tr key={u.bike_id}>
-                                <td className="rf-td"><b className="text-slate-800">{u.bike}</b><span className="block text-xs text-slate-400">{u.registration} · {u.category}</span></td>
+                                <td className="rf-td"><span className="flex items-center gap-2"><VehicleBadge type={u.vehicle_type} /><b className="text-slate-800">{u.bike}</b></span><span className="block text-xs text-slate-400">{u.registration} · {u.category}</span></td>
                                 <td className="rf-td">{u.city}<span className="block text-xs text-slate-400">{u.store}</span></td>
                                 <td className="rf-td font-black">{u.bookings}</td>
                                 <td className="rf-td">{u.booked_hours}h</td>
@@ -151,14 +152,14 @@ export default function Reports({ report, filters, isAdmin }: { report: Report; 
 
             <div className="mt-6 grid gap-5 xl:grid-cols-2">
                 <div className="rf-card overflow-hidden">
-                    <h2 className="px-5 pt-5 font-black">Top bikes by revenue</h2>
-                    {report.top_bikes.filter((b) => b.revenue > 0).length === 0 ? <Empty text="No earning bikes in this range." /> : (
+                    <h2 className="px-5 pt-5 font-black">Top vehicles by revenue</h2>
+                    {report.top_bikes.filter((b) => b.revenue > 0).length === 0 ? <Empty text="No earning vehicles in this range." /> : (
                         <ul className="divide-y divide-slate-100 px-5 py-2">
                             {report.top_bikes.filter((b) => b.revenue > 0).map((b, i) => (
                                 <li key={b.bike_id} className="flex items-center justify-between gap-3 py-3">
                                     <span className="flex items-center gap-3">
                                         <span className="grid h-8 w-8 place-items-center rounded-full bg-blue-50 text-sm font-black text-[#0047ab]">{i + 1}</span>
-                                        <span><b className="block text-sm text-slate-800">{b.bike}</b>
+                                        <span><span className="flex items-center gap-2"><VehicleBadge type={b.vehicle_type} /><b className="block text-sm text-slate-800">{b.bike}</b></span>
                                             <span className="text-xs font-semibold text-slate-400">{b.registration} · {b.city} · {b.bookings} bookings</span></span>
                                     </span>
                                     <b className="text-[#0047ab]">{inr(b.revenue)}</b>
@@ -195,9 +196,11 @@ export default function Reports({ report, filters, isAdmin }: { report: Report; 
                         <div className="flex justify-between"><dt className="font-semibold text-slate-500">Refunds on cancellations</dt><dd className="font-black">{inr(t.cancellation_refunds)}</dd></div>
                         <div className="flex justify-between"><dt className="font-semibold text-slate-500">Deposit refunds (settled)</dt><dd className="font-black">{inr(t.deposit_refunds)}</dd></div>
                     </dl>
-                    <h2 className="mt-6 flex items-center gap-2 font-black"><IndianRupee className="h-5 w-5 text-blue-700" /> Extra hours & damage</h2>
+                    <h2 className="mt-6 flex items-center gap-2 font-black"><IndianRupee className="h-5 w-5 text-blue-700" /> Extra hours, km & damage</h2>
                     <dl className="mt-4 space-y-2.5 text-sm">
                         <div className="flex justify-between"><dt className="font-semibold text-slate-500">Extra hours billed</dt><dd className="font-black">{t.extra_hours}h · {inr(t.extra_hours_amount)}</dd></div>
+                        <div className="flex justify-between"><dt className="font-semibold text-slate-500">Extra km billed (cars)</dt><dd className="font-black">{t.extra_km ?? 0} km · {inr(t.extra_km_amount ?? 0)}</dd></div>
+                        <div className="flex justify-between"><dt className="font-semibold text-slate-500">Driver charges</dt><dd className="font-black">{inr(t.driver_amount ?? 0)}</dd></div>
                         <div className="flex justify-between"><dt className="font-semibold text-slate-500">Damage deductions</dt><dd className="font-black">{inr(t.damage_amount)}</dd></div>
                     </dl>
                 </div>

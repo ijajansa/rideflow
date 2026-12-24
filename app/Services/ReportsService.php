@@ -12,7 +12,8 @@ use Illuminate\Support\Carbon;
  * (superadmin); an array restricts every figure to those stores (vendor /
  * manager). Date range filters bookings by trip start (starts_at), the
  * same recognition date as EarningsService. Revenue = earning statuses
- * (confirmed or later), gross = rent + delivery + extra hours + damage
+ * (confirmed or later), gross = rent + driver + delivery + extra hours
+ * + extra km + damage
  * - early-return refund; deposit is never income.
  */
 class ReportsService {
@@ -24,13 +25,14 @@ class ReportsService {
             ->whereBetween('starts_at', [$from, $to]);
     }
     private static function gross(Booking $b): float {
-        return round((float)$b->rent_amount + (float)$b->delivery_charge + (float)$b->extra_hours_amount
+        return round((float)$b->rent_amount + (float)$b->driver_charge + (float)$b->delivery_charge
+            + (float)$b->extra_hours_amount + (float)$b->extra_km_amount
             + (float)$b->damage_amount - (float)$b->early_return_refund, 2);
     }
 
     public function hub(?array $storeIds, Carbon $from, Carbon $to): array {
         $all = $this->scoped($storeIds, $from, $to)
-            ->with(['bike:id,name,registration_number,category_id','bike.category:id,name',
+            ->with(['bike:id,name,registration_number,category_id,vehicle_type','bike.category:id,name',
                     'store:id,name,city','customer:id,name,phone,email'])->get();
         $earning = $all->whereIn('status', EarningsService::EARNING_STATUSES);
 
@@ -68,7 +70,7 @@ class ReportsService {
         $utilisation = $bikes->map(function (Bike $bike) use ($earning, $rangeHours) {
             $rows = $earning->where('bike_id', $bike->id);
             $hours = (int) $rows->sum('duration_hours');
-            return ['bike_id' => $bike->id, 'bike' => $bike->name, 'registration' => $bike->registration_number,
+            return ['bike_id' => $bike->id, 'bike' => $bike->name, 'vehicle_type' => $bike->vehicle_type ?? 'bike', 'registration' => $bike->registration_number,
                 'store' => $bike->store?->name, 'city' => $bike->store?->city, 'category' => $bike->category?->name,
                 'status' => $bike->status, 'bookings' => $rows->count(), 'booked_hours' => $hours,
                 'utilisation_percent' => round(min(100, $hours / $rangeHours * 100), 1),
@@ -108,7 +110,12 @@ class ReportsService {
                 'earning_bookings' => $earning->count(),
                 'revenue' => round($earning->sum(fn($b) => self::gross($b)), 2),
                 'rent' => round((float) $earning->sum('rent_amount'), 2),
+                'driver_amount' => round((float) $earning->sum('driver_charge'), 2),
                 'delivery' => round((float) $earning->sum('delivery_charge'), 2),
+                'extra_km_amount' => round((float) $earning->sum('extra_km_amount'), 2),
+                'extra_km' => (int) $earning->sum('extra_km'),
+                'car_bookings' => $earning->where('vehicle_type', 'car')->count(),
+                'bike_bookings' => $earning->where('vehicle_type', '!=', 'car')->count(),
                 'extra_hours_amount' => round((float) $earning->sum('extra_hours_amount'), 2),
                 'extra_hours' => (int) $earning->sum('extra_hours'),
                 'damage_amount' => round((float) $earning->sum('damage_amount'), 2),
@@ -125,6 +132,7 @@ class ReportsService {
             'by_source' => $by($all, fn($b) => [$b->source, $b->source === 'walk_in' ? 'Walk-in' : 'Online']),
             'by_store' => $by($all, fn($b) => [$b->store_id, ($b->store?->name ?? 'Store').' · '.($b->store?->city ?? '')]),
             'by_category' => $by($all, fn($b) => [$b->bike?->category_id ?? 0, $b->bike?->category?->name ?? 'Category']),
+            'by_vehicle_type' => $by($all, fn($b) => [$b->vehicle_type ?? 'bike', ($b->vehicle_type ?? 'bike') === 'car' ? 'Cars' : 'Bikes']),
             'revenue_trend' => $trend,
             'utilisation' => array_slice($utilisation, 0, 15),
             'top_bikes' => $topBikes,
@@ -168,15 +176,17 @@ class ReportsService {
             'utilisation' => ['rideflow-bike-utilisation.csv', $csv(['Bike','Registration','Store','City','Category','Bookings','Booked hours','Utilisation %','Revenue (INR)'],
                 array_map(fn($r) => [$r['bike'], $r['registration'], $r['store'], $r['city'], $r['category'], $r['bookings'], $r['booked_hours'], $r['utilisation_percent'], $r['revenue']], $hub['utilisation']))],
             'summary' => ['rideflow-reports-summary.csv', $csv(['Section','Label','Bookings','Gross (INR)'],
-                collect(['by_status' => 'By status', 'by_source' => 'By source', 'by_store' => 'By store', 'by_category' => 'By category'])
+                collect(['by_status' => 'By status', 'by_source' => 'By source', 'by_store' => 'By store', 'by_category' => 'By category', 'by_vehicle_type' => 'By vehicle type'])
                     ->flatMap(fn($label, $key) => array_map(fn($r) => [$label, $r['label'], $r['bookings'], $r['gross']], $hub[$key]))->all())],
             default => ['rideflow-bookings-report.csv', $csv(
-                ['Booking','Customer','Bike','Store','Source','Status','Start','End','Rent','Delivery','Extra hours','Damage','Gross','Created'],
-                $this->scoped($storeIds, $from, $to)->with(['customer:id,name','bike:id,name','store:id,name'])
+                ['Booking','Customer','Vehicle','Vehicle type','Driver','Store','Source','Status','Start','End','Rent','Driver charge','Delivery','Extra hours','Extra km','Damage','Gross','Created'],
+                $this->scoped($storeIds, $from, $to)->with(['customer:id,name','bike:id,name,vehicle_type','store:id,name'])
                     ->latest('created_at')->latest('id')->get()
-                    ->map(fn($b) => [$b->booking_code, $b->customer?->name, $b->bike?->name, $b->store?->name, $b->source,
+                    ->map(fn($b) => [$b->booking_code, $b->customer?->name, $b->bike?->name, $b->vehicle_type ?? 'bike',
+                        $b->driver_option ?? 'self_drive', $b->store?->name, $b->source,
                         $b->status, $b->starts_at->format('Y-m-d H:i'), $b->ends_at->format('Y-m-d H:i'),
-                        $b->rent_amount, $b->delivery_charge, $b->extra_hours_amount, $b->damage_amount,
+                        $b->rent_amount, $b->driver_charge, $b->delivery_charge, $b->extra_hours_amount,
+                        $b->extra_km_amount, $b->damage_amount,
                         self::gross($b), $b->created_at->format('Y-m-d H:i')])->all())],
         };
     }

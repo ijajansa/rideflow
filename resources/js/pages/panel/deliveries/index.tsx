@@ -1,6 +1,6 @@
 import { Head, Link, router } from '@inertiajs/react';
 import { CheckCircle2, MapPin, Phone, Truck } from 'lucide-react';
-import { Badge, Empty, PageHead, Pagination, Stat } from '@/components/rideflow-ui';
+import { Badge, Empty, PageHead, Pagination, Stat, VehicleBadge } from '@/components/rideflow-ui';
 import PanelLayout from '@/layouts/panel-layout';
 import { inr, titleCase } from '@/lib/format';
 import type { DeliveryTask, Paginator, Store, User } from '@/types';
@@ -16,10 +16,10 @@ export default function Deliveries({ tasks, filters, date, stores, staff, stats,
         <PanelLayout>
             <Head title="Deliveries" />
             <PageHead title={isStaff ? 'My deliveries' : 'Delivery queue'}
-                subtitle="Bike deliveries to customer location and return pickups — assign staff, track status, collect the delivery charge." />
+                subtitle="Bike & car deliveries to customer location and return pickups — assign staff, track status, collect the delivery charge." />
             <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
-                <Stat accent label="Deliveries today" value={stats.today_deliveries} hint="Bikes going out" />
-                <Stat label="Return pickups today" value={stats.today_pickups} hint="Bikes coming back" />
+                <Stat accent label="Deliveries today" value={stats.today_deliveries} hint="Vehicles going out" />
+                <Stat label="Return pickups today" value={stats.today_pickups} hint="Vehicles coming back" />
                 <Stat label="Out now" value={stats.out_now} hint="Staff on the road" />
                 <Stat label="Unassigned" value={stats.unassigned} hint="Scheduled, no staff yet" />
                 <Stat label="Charge to collect" value={inr(stats.charge_pending)} hint="Delivery charges pending" />
@@ -55,7 +55,7 @@ export default function Deliveries({ tasks, filters, date, stores, staff, stats,
                         {tasks.data.map((t) => (
                             <tr key={t.id}>
                                 <td className="rf-td">
-                                    <span className="flex items-center gap-2"><Badge value={t.kind} /><b className="text-slate-900">{t.booking?.bike?.name}</b></span>
+                                    <span className="flex items-center gap-2"><Badge value={t.kind} /><VehicleBadge type={t.booking?.vehicle_type ?? t.booking?.bike?.vehicle_type} /><b className="text-slate-900">{t.booking?.bike?.name}</b>{t.booking?.vehicle_type==='car' && <Badge value={t.booking.driver_option} />}</span>
                                     <span className="block text-xs text-slate-400">{t.booking?.booking_code} · {t.booking?.bike?.registration_number} · {t.store?.city}</span>
                                     <span className="block text-xs font-bold text-blue-700">{fmtDT(t.scheduled_at)}</span>
                                 </td>

@@ -1,7 +1,7 @@
 import { Head, Link, router, useForm } from '@inertiajs/react';
 import { CalendarCheck, CalendarClock, CheckCircle2, Flag, PlayCircle, Plus, Printer, Search, Trash2, XCircle } from 'lucide-react';
 import { useState } from 'react';
-import { Badge, ComplianceIcons, Empty, Field, PageHead, Pagination, Stat } from '@/components/rideflow-ui';
+import { Badge, CarSpecs, ComplianceIcons, Empty, Field, PageHead, Pagination, Stat, VehicleBadge } from '@/components/rideflow-ui';
 import PanelLayout from '@/layouts/panel-layout';
 import { inr, titleCase } from '@/lib/format';
 import type { Bike, Booking, OverduePreview, Paginator, Settlement, Store, User } from '@/types';
@@ -11,6 +11,7 @@ import { fmtDT } from '../../customer/shared';
 
 export default function BookingShow({ booking: b, isAdmin, settlement, overduePreview, documentsVerified, canVerifyConfirm }: { booking: Booking; isAdmin: boolean; settlement: Settlement; overduePreview?: OverduePreview | null; documentsVerified: boolean; canVerifyConfirm: boolean }) {
     const base = isAdmin ? '/admin' : '/panel';
+    const isCar = b.vehicle_type === 'car';
     const act = (action: string, msg: string) => { if (confirm(msg)) router.post(`${base}/bookings/${b.id}/${action}`); };
     const damageForm = useForm({ description: '', amount: '', angle: '', is_accident: false });
     const settleForm = useForm({ method: 'manual' });
@@ -22,7 +23,7 @@ export default function BookingShow({ booking: b, isAdmin, settlement, overduePr
         <PanelLayout>
             <Head title={`Booking ${b.booking_code}`} />
             <PageHead title={b.booking_code} subtitle={`${b.bike?.name} · ${b.store?.name}, ${b.store?.city}`}
-                action={<span className="flex gap-2"><Badge value={b.status} /><Badge value={b.payment_status} /></span>} />
+                action={<span className="flex flex-wrap gap-2"><VehicleBadge type={b.vehicle_type} />{isCar && <Badge value={b.driver_option} />}<Badge value={b.status} /><Badge value={b.payment_status} /></span>} />
             <div className="grid gap-6 lg:grid-cols-[1.15fr_.85fr]">
                 <div className="space-y-5">
                     <section className="rf-card overflow-hidden">
@@ -40,6 +41,9 @@ export default function BookingShow({ booking: b, isAdmin, settlement, overduePr
                                 <div><dt className="text-[11px] font-extrabold uppercase tracking-wider text-slate-400">Return</dt><dd className="mt-0.5 font-bold">{fmtDT(b.ends_at)} ({b.price_breakdown})</dd></div>
                                 <div className="sm:col-span-2"><dt className="text-[11px] font-extrabold uppercase tracking-wider text-slate-400">Handover</dt>
                                     <dd className="mt-0.5 font-bold">{b.delivery_type === 'delivery' ? `Delivery to ${b.delivery_address} ${b.delivery_pincode ?? ''}` : `Self pickup · ${b.store?.address ?? b.store?.city}`}</dd></div>
+                                {isCar && <div className="sm:col-span-2"><dt className="text-[11px] font-extrabold uppercase tracking-wider text-slate-400">Driver & included km</dt>
+                                    <dd className="mt-0.5 font-bold">{b.driver_option === 'with_driver' ? `With driver · ${inr(b.driver_charge)}` : 'Self-drive'}{b.included_km ? ` · ${b.included_km} km included (${b.km_per_day} km/day, extra ${inr(b.extra_km_charge)}/km)` : ' · unlimited km'}</dd>
+                                    {b.bike && <CarSpecs bike={b.bike} className="mt-1.5" />}</div>}
                                 {b.notes && <div className="sm:col-span-2"><dt className="text-[11px] font-extrabold uppercase tracking-wider text-slate-400">Notes</dt><dd className="mt-0.5 font-semibold">{b.notes}</dd></div>}
                             </dl>
                         </div>
@@ -52,9 +56,10 @@ export default function BookingShow({ booking: b, isAdmin, settlement, overduePr
                             <OverdueBanner b={b} preview={overduePreview} />
                             {(b.start_odometer != null || b.end_odometer != null) && (
                                 <p className="text-sm font-semibold text-slate-600">Odometer: {b.start_odometer?.toLocaleString('en-IN') ?? '—'} km → {b.end_odometer?.toLocaleString('en-IN') ?? '—'} km
-                                    {b.start_odometer != null && b.end_odometer != null ? ` · ${(b.end_odometer - b.start_odometer).toLocaleString('en-IN')} km ridden` : ''}
+                                    {b.start_odometer != null && b.end_odometer != null ? ` · ${(b.end_odometer - b.start_odometer).toLocaleString('en-IN')} km ${isCar ? 'driven' : 'ridden'}` : ''}
                                     {b.start_fuel ? ` · Fuel ${b.start_fuel}` : ''}{b.end_fuel ? ` → ${b.end_fuel}` : ''}
-                                    {Number(b.extra_hours) > 0 ? ` · Extra ${b.extra_hours}h = ${inr(b.extra_hours_amount)}` : ''}</p>
+                                    {Number(b.extra_hours) > 0 ? ` · Extra ${b.extra_hours}h = ${inr(b.extra_hours_amount)}` : ''}
+                                    {Number(b.extra_km) > 0 ? ` · Extra ${b.extra_km} km = ${inr(b.extra_km_amount)}` : ''}</p>
                             )}
                             <ConditionCompare photos={b.trip_photos} />
                             {b.status === 'returned' && (
@@ -62,7 +67,7 @@ export default function BookingShow({ booking: b, isAdmin, settlement, overduePr
                                     <p className="font-black text-[#00285e]">Record damage</p>
                                     <form className="mt-3 grid gap-3 sm:grid-cols-[1fr_120px_130px_auto]" onSubmit={(e) => { e.preventDefault(); damageForm.post(`${base}/bookings/${b.id}/damage`, { preserveScroll: true, onSuccess: () => damageForm.reset() }); }}>
                                         <Field label="Description" error={damageForm.errors.description}>
-                                            <input required value={damageForm.data.description} onChange={(e) => damageForm.setData('description', e.target.value)} placeholder="e.g. Scratch on right fairing" className="rf-input" />
+                                            <input required value={damageForm.data.description} onChange={(e) => damageForm.setData('description', e.target.value)} placeholder={isCar ? 'e.g. Dent on right door' : 'e.g. Scratch on right fairing'} className="rf-input" />
                                         </Field>
                                         <Field label="Deduction ₹" error={damageForm.errors.amount}>
                                             <input required type="number" min={0} value={damageForm.data.amount} onChange={(e) => damageForm.setData('amount', e.target.value)} className="rf-input" />
@@ -132,7 +137,7 @@ export default function BookingShow({ booking: b, isAdmin, settlement, overduePr
                                 </Field>
                                 <button disabled={extForm.processing} className="rf-btn rf-btn-dark self-end">Extend</button>
                             </form>
-                            <p className="mt-2 text-xs font-semibold text-slate-400">Extension rent is priced at the best hourly/daily/weekly mix and blocked if the next customer has booked the bike.</p>
+                            <p className="mt-2 text-xs font-semibold text-slate-400">Extension rent is priced at the best hourly/daily/weekly mix (plus driver days on with-driver car bookings; included km grows too) and blocked if the next customer has booked the vehicle.</p>
                         </section>
                     )}
                     <section className="rf-card p-6">
@@ -171,6 +176,8 @@ export default function BookingShow({ booking: b, isAdmin, settlement, overduePr
                     <dl className="mt-4 space-y-2.5 text-sm">
                         <div className="flex justify-between"><dt className="font-semibold text-slate-500">Rent</dt><dd className="font-black">{inr(b.rent_amount)}</dd></div>
                         <div className="flex justify-between"><dt className="font-semibold text-slate-500">Delivery</dt><dd className="font-bold">{Number(b.delivery_charge) ? inr(b.delivery_charge) : 'Free'}</dd></div>
+                        {Number(b.driver_charge) > 0 && <div className="flex justify-between"><dt className="font-semibold text-slate-500">Driver</dt><dd className="font-bold">{inr(b.driver_charge)}</dd></div>}
+                        {b.included_km ? <div className="flex justify-between text-xs"><dt className="font-semibold text-slate-400">Included km</dt><dd className="font-extrabold text-[#0047ab]">{b.included_km} km · extra {inr(b.extra_km_charge)}/km</dd></div> : null}
                         <div className="flex justify-between"><dt className="font-semibold text-slate-500">Refundable deposit</dt><dd className="font-bold">{inr(b.deposit_amount)}</dd></div>
                         <div className="flex justify-between border-t border-slate-100 pt-3 text-base"><dt className="font-black">Total</dt><dd className="font-black text-[#0047ab]">{inr(b.total_amount)}</dd></div>
                         <div className="flex justify-between"><dt className="font-semibold text-slate-500">Paid ({titleCase(b.payment_method ?? '—')})</dt><dd className="font-bold text-emerald-600">{inr(b.amount_paid)}</dd></div>

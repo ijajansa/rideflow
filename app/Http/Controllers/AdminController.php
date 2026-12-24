@@ -17,12 +17,15 @@ class AdminController extends Controller {
         return Inertia::render('admin/dashboard', [
             'stats' => [
                 'vendors'=>Vendor::count(), 'stores'=>Store::count(), 'active_stores'=>Store::where('is_active',true)->count(),
-                'bikes'=>Bike::count(), 'available'=>Bike::where('status','available')->count(),
+                'bikes'=>Bike::count(), 'only_bikes'=>Bike::where('vehicle_type','bike')->count(),
+                'cars'=>Bike::where('vehicle_type','car')->count(),
+                'available'=>Bike::where('status','available')->count(),
                 'on_trip'=>Bike::where('status','on_trip')->count(), 'maintenance'=>Bike::where('status','maintenance')->count(),
                 'categories'=>BikeCategory::count(), 'customers'=>User::where('role','customer')->count(),
             ],
             'ops'=>app(PanelController::class)->opsStats(Store::pluck('id')->all()),
-            'recentBikes'=>Bike::with(['store:id,name,city','category:id,name'])->latest()->limit(6)->get(),
+            'workshop'=>\App\Services\WorkshopService::stats(Store::pluck('id')->all()),
+            'recentBikes'=>Bike::with(['store:id,name,city','category:id,name,vehicle_type'])->latest()->limit(6)->get(),
             'categories'=>BikeCategory::orderBy('sort_order')->get(),
             'storesByCity'=>Store::selectRaw('city, count(*) as total')->groupBy('city')->orderBy('city')->get(),
         ]);
@@ -77,38 +80,51 @@ class AdminController extends Controller {
 
     // ---- Categories + pricing (superadmin only; routes enforce role) ----
     public function categories(Request $r) {
+        $vehicle = in_array($r->query('vehicle'), ['bike','car'], true) ? $r->query('vehicle') : 'all';
         return Inertia::render('admin/categories', [
-            'categories'=>BikeCategory::withCount('bikes')->orderBy('sort_order')->paginate(10)->withQueryString(),
+            'vehicle'=>$vehicle,
+            'categories'=>BikeCategory::withCount('bikes')
+                ->when($vehicle !== 'all', fn($q)=>$q->where('vehicle_type',$vehicle))
+                ->orderBy('vehicle_type')->orderBy('sort_order')->paginate(15)->withQueryString(),
             'editing'=>$r->filled('edit') ? BikeCategory::find($r->edit) : null,
         ]);
     }
     private function categoryRules(?BikeCategory $c = null): array {
         return ['name'=>'required|string|max:100','description'=>'nullable|string|max:500',
+            'vehicle_type'=>'nullable|in:bike,car',
             'hourly_price'=>'required|numeric|min:0|max:1000000','daily_price'=>'required|numeric|min:0|max:1000000',
             'weekly_price'=>'required|numeric|min:0|max:1000000','deposit_amount'=>'required|numeric|min:0|max:1000000',
+            'km_per_day'=>'nullable|integer|min:0|max:100000','extra_km_charge'=>'nullable|numeric|min:0|max:100000',
+            'driver_available'=>'nullable|boolean','driver_charge_per_day'=>'nullable|numeric|min:0|max:1000000',
             'is_active'=>'boolean','sort_order'=>'nullable|integer|min:0|max:999'];
     }
     public function storeCategory(Request $r) {
         $data = $r->validate($this->categoryRules());
+        $data['vehicle_type'] = $data['vehicle_type'] ?? 'bike';
+        if (($data['km_per_day'] ?? null) === '') $data['km_per_day'] = null;
         BikeCategory::create([...$data,'slug'=>Str::slug($data['name']).'-'.Str::lower(Str::random(4))]);
         return back()->with('success','Category created with pricing.');
     }
     public function updateCategory(Request $r, BikeCategory $category) {
-        $category->update($r->validate($this->categoryRules($category)));
+        $data = $r->validate($this->categoryRules($category));
+        $data['vehicle_type'] = $data['vehicle_type'] ?? $category->vehicle_type ?? 'bike';
+        if (($data['km_per_day'] ?? null) === '') $data['km_per_day'] = null;
+        $category->update($data);
         return redirect('/admin/categories')->with('success','Category pricing updated.');
     }
     public function destroyCategory(BikeCategory $category) {
-        if ($category->bikes()->exists()) return back()->with('error','Category has bikes — deactivate it instead of deleting.');
+        if ($category->bikes()->exists()) return back()->with('error','Category has vehicles — deactivate it instead of deleting.');
         $category->delete(); return back()->with('success','Category deleted.');
     }
 
     // ---- All bikes (legacy list; CRUD parity routes use PanelController) ----
     public function bikes(Request $r) {
-        $bikes = Bike::with(['store:id,name,city,vendor_id','store.vendor:id,name','category:id,name'])
+        $bikes = Bike::with(['store:id,name,city,vendor_id','store.vendor:id,name','category:id,name,vehicle_type'])
+            ->when(in_array($r->query('vehicle_type'), ['bike','car'], true), fn($q)=>$q->where('vehicle_type',$r->vehicle_type))
             ->when($r->filled('status'), fn($q)=>$q->where('status',$r->status))
             ->when($r->filled('q'), fn($q)=>$q->where(fn($w)=>$w->where('name','like','%'.$r->q.'%')->orWhere('registration_number','like','%'.$r->q.'%')))
             ->latest()->paginate(12)->withQueryString();
-        return Inertia::render('admin/bikes', ['bikes'=>$bikes,'filters'=>$r->only(['q','status'])]);
+        return Inertia::render('admin/bikes', ['bikes'=>$bikes,'filters'=>$r->only(['q','status','vehicle_type'])]);
     }
 
     // ---- Platform settings ----

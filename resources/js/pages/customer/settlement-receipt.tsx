@@ -34,6 +34,8 @@ export default function SettlementReceipt({ booking: b, settlement }: { booking:
                             )}
                             <div className="flex justify-between border-t border-slate-100 pt-3"><dt className="font-semibold text-slate-500">Rent ({b.price_breakdown})</dt><dd className="font-black">{inr(b.rent_amount)}</dd></div>
                             <div className="flex justify-between"><dt className="font-semibold text-slate-500">Delivery</dt><dd className="font-bold">{Number(b.delivery_charge) ? inr(b.delivery_charge) : 'Free'}</dd></div>
+                            {Number(b.driver_charge) > 0 && <div className="flex justify-between"><dt className="font-semibold text-slate-500">Driver</dt><dd className="font-bold">{inr(b.driver_charge)}</dd></div>}
+                            {b.included_km ? <div className="flex justify-between text-xs"><dt className="font-semibold text-slate-400">Included km</dt><dd className="font-extrabold text-[#0047ab]">{b.included_km} km · extra {inr(b.extra_km_charge)}/km</dd></div> : null}
                         </dl>
                         {(b.damage_items ?? []).length > 0 && (
                             <div className="mt-4">

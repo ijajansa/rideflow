@@ -12,8 +12,8 @@ function SummaryCards({ s, isAdmin }: { s: EarningsSummary; isAdmin: boolean }) 
     return (
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
             <Stat accent label={isAdmin ? 'Platform GMV (gross)' : 'Gross earnings'} value={inr(s.gross)} hint={`${s.bookings} bookings in period`} />
-            <Stat label="Rental + delivery" value={inr(s.rental_income + s.delivery_income)} hint={`Rent ${inr(s.rental_income)} · Delivery ${inr(s.delivery_income)}`} />
-            <Stat label="Extra hours + damage" value={inr(s.extra_hours_income + s.damage_deductions)} hint={`Extra ${inr(s.extra_hours_income)} · Damage ${inr(s.damage_deductions)}`} />
+            <Stat label="Rental + delivery + driver" value={inr(s.rental_income + s.delivery_income + (s.driver_income ?? 0))} hint={`Rent ${inr(s.rental_income)} · Delivery ${inr(s.delivery_income)} · Driver ${inr(s.driver_income ?? 0)}`} />
+            <Stat label="Extra hours + km + damage" value={inr(s.extra_hours_income + (s.extra_km_income ?? 0) + s.damage_deductions)} hint={`Extra hrs ${inr(s.extra_hours_income)} · Extra km ${inr(s.extra_km_income ?? 0)} · Damage ${inr(s.damage_deductions)}`} />
             <Stat label={isAdmin ? 'Platform commission' : `Commission (${s.commission_percent ?? 0}%)`} value={inr(s.commission ?? 0)} hint={`Vendor net ${inr(s.vendor_net ?? 0)} · Deposit refunds paid ${inr(s.refunds_paid)}`} />
         </div>
     );
@@ -39,7 +39,7 @@ export default function Earnings(props: any) {
         <PanelLayout>
             <Head title="Earnings" />
             <PageHead title={isAdmin ? 'Platform earnings & payouts' : 'My earnings'}
-                subtitle={isAdmin ? 'GMV, commission per vendor and payout ledger. Commission applies on gross (rent + delivery + extra hours + damage).' : `Gross minus ${props.vendor?.commission_percent}% platform commission is your net. Deposit refunds are shown for records — they were never income.`}
+                subtitle={isAdmin ? 'GMV, commission per vendor and payout ledger. Commission applies on gross (rent + delivery + driver + extra hours/km + damage).' : `Gross minus ${props.vendor?.commission_percent}% platform commission is your net. Deposit refunds are shown for records — they were never income.`}
                 action={<a href={`${base}/earnings/export?period=${period}`} className="rf-btn rf-btn-ghost"><Download className="h-4 w-4" /> Export CSV</a>} />
             <div className="mb-5 flex flex-wrap gap-2">
                 {periods.map(([v, label]) => (
@@ -60,14 +60,18 @@ export default function Earnings(props: any) {
                         <Stat label="Payouts received" value={inr(props.payout.payouts_paid)} />
                         <Stat accent label="Pending payout balance" value={inr(props.payout.pending_balance)} hint="Payable by RideFlow to you" />
                     </div>
-                    <div className="mt-6 grid gap-5 xl:grid-cols-3">
+                    <div className="mt-6 grid gap-5 xl:grid-cols-2 2xl:grid-cols-4">
+                        <BreakTable title="Bikes vs cars" rows={props.byVehicleType ?? []} />
                         <BreakTable title="By store" rows={props.byStore} />
-                        <BreakTable title="By bike" rows={props.byBike} />
+                        <BreakTable title="By vehicle" rows={props.byBike} />
                         <BreakTable title="By category" rows={props.byCategory} />
                     </div>
                 </>
             )}
 
+            {isAdmin && (
+                <div className="mt-6"><BreakTable title="Bikes vs cars" rows={props.byVehicleType ?? []} /></div>
+            )}
             {isAdmin && (
                 <div className="mt-6 grid gap-5 xl:grid-cols-[1.5fr_1fr]">
                     <div className="rf-card overflow-hidden">

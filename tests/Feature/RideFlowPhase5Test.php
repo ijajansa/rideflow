@@ -236,7 +236,7 @@ class RideFlowPhase5Test extends TestCase {
     }
 
     public function test_seeded_gps_demo_state_reconciles(): void {
-        $this->assertSame(17, Bike::whereNotNull('gps_device_id')->count());
+        $this->assertSame(31, Bike::whereNotNull('gps_device_id')->count()); // 17 bikes + 14 cars (phase 8)
         $this->assertNull($this->bike('TS09RF3005')->gps_device_id); // inactive, no device
         $fleet = collect(app(GpsService::class)->fleet(\App\Models\Store::pluck('id')->all()));
         $this->assertSame(1, $fleet->where('state','overdue')->count());

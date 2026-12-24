@@ -25,7 +25,8 @@ class BookingPanelController extends Controller {
     }
 
     public function index(Request $r) {
-        $bookings = $this->baseQuery($r)->with(['bike:id,name,registration_number','store:id,name,city','customer:id,name,email,phone'])
+        $bookings = $this->baseQuery($r)->with(['bike:id,name,registration_number,vehicle_type,image_path','store:id,name,city','customer:id,name,email,phone'])
+            ->when(in_array($r->query('vehicle_type'), ['bike','car'], true), fn($q) => $q->where('vehicle_type', $r->vehicle_type))
             ->when($r->filled('status'), fn($q) => $q->where('status', $r->status))
             ->when($r->filled('source'), fn($q) => $q->where('source', $r->source))
             ->when($r->filled('store_id'), fn($q) => $q->where('store_id', $r->store_id))
@@ -37,7 +38,7 @@ class BookingPanelController extends Controller {
             ->newestFirst()->paginate(12)->withQueryString(); // newest booking first
         $storeIds = $r->user()->role === 'superadmin' ? Store::pluck('id')->all() : $r->user()->manageableStoreIds();
         return Inertia::render('panel/bookings/index', [
-            'bookings' => $bookings, 'filters' => $r->only(['q','status','source','store_id','from','to']),
+            'bookings' => $bookings, 'filters' => $r->only(['q','status','source','store_id','from','to','vehicle_type']),
             'stores' => Store::whereIn('id', $storeIds)->orderBy('name')->get(['id','name','city']),
             'stats' => [
                 'pending' => $this->baseQuery($r)->where('status','pending')->count(),
@@ -120,7 +121,7 @@ class BookingPanelController extends Controller {
                 'documents_verified'=>$u->hasVerifiedDocuments(),
                 'documents'=>$u->documents->map(fn($d)=>['type'=>$d->type,'status'=>$d->status])->values()]) : collect();
         $queue = Booking::whereIn('store_id',$storeIds)->where('source','walk_in')->whereDate('starts_at',today())
-            ->with(['bike:id,name,registration_number','store:id,name,city','customer:id,name,phone'])
+            ->with(['bike:id,name,registration_number,vehicle_type','store:id,name,city','customer:id,name,phone'])
             ->newestFirst()->limit(20)->get();
         return Inertia::render('panel/bookings/walk-in', [
             'bikes' => Bike::whereIn('store_id', $storeIds)->where('status','!=','inactive')
@@ -141,6 +142,7 @@ class BookingPanelController extends Controller {
             'aadhaar_number' => 'nullable|string|max:40', 'licence_number' => 'nullable|string|max:40',
             'starts_at' => 'required|date', 'ends_at' => 'required|date|after:starts_at',
             'delivery_type' => 'required|in:pickup,delivery',
+            'driver_option' => 'nullable|in:self_drive,with_driver',
             'delivery_address' => 'required_if:delivery_type,delivery|nullable|string|max:500',
             'delivery_pincode' => 'nullable|string|max:12',
             'payment_method' => 'required|in:cash,card,upi,pay_at_store',

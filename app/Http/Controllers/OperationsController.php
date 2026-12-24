@@ -24,7 +24,7 @@ class OperationsController extends Controller {
         $date = $r->query('date', today()->toDateString());
         $base = DeliveryTask::whereIn('store_id', $this->storeIds($r))
             ->when($r->user()->role === 'delivery_staff', fn($q)=>$q->where(fn($w)=>$w->where('assigned_to',$r->user()->id)->orWhereNull('assigned_to')));
-        $tasks = (clone $base)->with(['booking.customer:id,name,phone','booking.bike:id,name,registration_number','store:id,name,city','assignee:id,name'])
+        $tasks = (clone $base)->with(['booking.customer:id,name,phone','booking.bike:id,name,registration_number,vehicle_type','store:id,name,city','assignee:id,name'])
             ->when($r->query('scope','today') === 'today', fn($q)=>$q->whereDate('scheduled_at',$date))
             ->when($r->filled('status'), fn($q)=>$q->where('status',$r->status))
             ->when($r->filled('kind'), fn($q)=>$q->where('kind',$r->kind))
@@ -90,6 +90,7 @@ class OperationsController extends Controller {
                 'byStore'=>$svc->breakup($vendor->id,$range,'store'),
                 'byBike'=>$svc->breakup($vendor->id,$range,'bike'),
                 'byCategory'=>$svc->breakup($vendor->id,$range,'category'),
+                'byVehicleType'=>$svc->breakup($vendor->id,$range,'vehicle_type'),
                 'payout'=>$svc->pendingPayout($vendor),
                 'payouts'=>$vendor->payouts()->paginate(10)->withQueryString(),
                 'vendor'=>['id'=>$vendor->id,'name'=>$vendor->name,'commission_percent'=>$vendor->effectiveCommissionPercent()],
@@ -113,6 +114,7 @@ class OperationsController extends Controller {
             'month'=>$svc->summary(null,$svc->periodRange('month')),
             'vendors'=>$vendors,
             'payouts'=>VendorPayout::with('vendor:id,name')->latest('paid_at')->paginate(10)->withQueryString(),
+            'byVehicleType'=>$svc->breakup(null,$range,'vehicle_type'),
             'globalCommission'=>(float)(\App\Models\PlatformSetting::allSettings()['commission_percent'] ?? 10),
         ]);
     }
@@ -127,12 +129,13 @@ class OperationsController extends Controller {
             ->when($range[0], fn($q)=>$q->whereBetween('starts_at',$range))
             ->with(['vendor:id,name','store:id,name','bike:id,name,registration_number','customer:id,name'])
             ->newestFirst()->get();
-        $csv = "Booking,Vendor,Store,Bike,Customer,Start,Status,Rent,Delivery,Extra hours,Damage,Early refund,Gross\n";
+        $csv = "Booking,Vendor,Store,Vehicle,Vehicle type,Driver,Customer,Start,Status,Rent,Driver charge,Delivery,Extra hours,Extra km,Damage,Early refund,Gross\n";
         foreach ($rows as $b) {
-            $gross = (float)$b->rent_amount+(float)$b->delivery_charge+(float)$b->extra_hours_amount+(float)$b->damage_amount-(float)$b->early_return_refund;
+            $gross = (float)$b->rent_amount+(float)$b->driver_charge+(float)$b->delivery_charge+(float)$b->extra_hours_amount+(float)$b->extra_km_amount+(float)$b->damage_amount-(float)$b->early_return_refund;
             $cells = [$b->booking_code,$b->vendor?->name,$b->store?->name,($b->bike?->name).' '.($b->bike?->registration_number),
-                $b->customer?->name,$b->starts_at->format('Y-m-d H:i'),$b->status,$b->rent_amount,$b->delivery_charge,
-                $b->extra_hours_amount,$b->damage_amount,$b->early_return_refund,number_format($gross,2,'.','')];
+                $b->vehicle_type ?? 'bike',$b->driver_option ?? 'self_drive',
+                $b->customer?->name,$b->starts_at->format('Y-m-d H:i'),$b->status,$b->rent_amount,$b->driver_charge,$b->delivery_charge,
+                $b->extra_hours_amount,$b->extra_km_amount,$b->damage_amount,$b->early_return_refund,number_format($gross,2,'.','')];
             $csv .= implode(',', array_map(fn($c)=>'"'.str_replace('"','""',(string)$c).'"',$cells))."\n";
         }
         return response($csv, 200, ['Content-Type'=>'text/csv',

@@ -1,7 +1,7 @@
 import { Head, Link, router, useForm } from '@inertiajs/react';
 import { CalendarCheck, CheckCircle2, Printer, Search } from 'lucide-react';
 import { useState } from 'react';
-import { Badge, ComplianceIcons, Empty, Field, PageHead } from '@/components/rideflow-ui';
+import { Badge, CarSpecs, ComplianceIcons, Empty, Field, PageHead, RentalTermsLine, VehicleBadge } from '@/components/rideflow-ui';
 import PanelLayout from '@/layouts/panel-layout';
 import { inr } from '@/lib/format';
 import type { Bike, Booking, User } from '@/types';
@@ -19,7 +19,7 @@ export default function WalkIn({ bikes, customers, matches, phoneQuery, queue, i
         aadhaar_number: '', licence_number: '', verify_documents: true,
         starts_at: new Date(Date.now() + 3600000).toISOString().slice(0, 16),
         ends_at: new Date(Date.now() + 25 * 3600000).toISOString().slice(0, 16),
-        delivery_type: 'pickup', delivery_address: '', delivery_pincode: '', payment_method: 'cash', notes: '',
+        delivery_type: 'pickup', driver_option: 'self_drive', delivery_address: '', delivery_pincode: '', payment_method: 'cash', notes: '',
     });
     const bike = bikes.find((b) => String(b.id) === String(form.data.bike_id));
     const selectedMatch = matches.find((m) => String(m.id) === String(form.data.customer_id));
@@ -50,14 +50,16 @@ export default function WalkIn({ bikes, customers, matches, phoneQuery, queue, i
                                 </li>))}</ul>)}
                     </section>
                     <form onSubmit={(e) => { e.preventDefault(); form.post(`${base}/bookings`); }} className="rf-card w-full p-6">
-                        <h2 className="mb-4 font-black">2 · Bike, documents & payment</h2>
+                        <h2 className="mb-4 font-black">2 · Vehicle, documents & payment</h2>
                         <div className="grid gap-4 sm:grid-cols-2">
-                            <Field label="Bike" error={form.errors.bike_id} className="sm:col-span-2">
-                                <select required value={form.data.bike_id} onChange={(e) => form.setData('bike_id', e.target.value)} className="rf-input">
-                                    {bikes.map((b) => <option key={b.id} value={b.id}>{b.name} · {b.registration_number} · {b.store?.name} ({b.category?.name} {inr(b.category?.daily_price)}/day)</option>)}
+                            <Field label="Vehicle (bike or car)" error={form.errors.bike_id} className="sm:col-span-2">
+                                <select required value={form.data.bike_id} onChange={(e) => { form.setData('bike_id', e.target.value); form.setData('driver_option', 'self_drive'); }} className="rf-input">
+                                    <optgroup label="Bikes">{bikes.filter((b) => b.vehicle_type !== 'car').map((b) => <option key={b.id} value={b.id}>{b.name} · {b.registration_number} · {b.store?.name} ({b.category?.name} {inr(b.category?.daily_price)}/day)</option>)}</optgroup>
+                                    <optgroup label="Cars">{bikes.filter((b) => b.vehicle_type === 'car').map((b) => <option key={b.id} value={b.id}>{b.name} · {b.registration_number} · {b.store?.name} ({b.category?.name} {inr(b.category?.daily_price)}/day)</option>)}</optgroup>
                                 </select>
                             </Field>
-                            {bike && <div className="sm:col-span-2"><ComplianceIcons compliance={bike.compliance} /></div>}
+                            {bike && <div className="sm:col-span-2 flex flex-wrap items-center gap-3"><VehicleBadge type={bike.vehicle_type} /><ComplianceIcons compliance={bike.compliance} />{bike.vehicle_type === 'car' && <CarSpecs bike={bike} />}</div>}
+                            {bike?.vehicle_type === 'car' && <div className="sm:col-span-2"><RentalTermsLine bike={bike} /></div>}
                             <Field label="Existing customer (optional)" error={form.errors.customer_id} className="sm:col-span-2">
                                 <select value={form.data.customer_id} onChange={(e) => form.setData('customer_id', e.target.value)} className="rf-input">
                                     <option value="">— New walk-in customer (quick register) —</option>
@@ -86,6 +88,15 @@ export default function WalkIn({ bikes, customers, matches, phoneQuery, queue, i
                                     <option value="delivery">Delivery to location (+{inr(bike?.store?.delivery_charge)})</option>
                                 </select>
                             </Field>
+                            {bike?.vehicle_type === 'car' && (
+                            <Field label="Driver option" error={form.errors.driver_option}>
+                                <select value={form.data.driver_option} onChange={(e) => form.setData('driver_option', e.target.value)} className="rf-input">
+                                    <option value="self_drive">Self-drive</option>
+                                    <option value="with_driver" disabled={!bike.rental_terms?.driver_available}>
+                                        With driver{bike.rental_terms?.driver_available ? ` (+${inr(bike.rental_terms.driver_charge_per_day)}/day)` : ' — not available'}
+                                    </option>
+                                </select>
+                            </Field>)}
                             <Field label="Payment collected" error={form.errors.payment_method}>
                                 <select value={form.data.payment_method} onChange={(e) => form.setData('payment_method', e.target.value)} className="rf-input">
                                     <option value="cash">Cash — paid (rent + deposit)</option><option value="upi">UPI — paid</option>
@@ -112,7 +123,7 @@ export default function WalkIn({ bikes, customers, matches, phoneQuery, queue, i
                                     <Link href={`${base}/bookings/${b.id}`} className="font-black text-blue-700 hover:underline">{b.booking_code}</Link>
                                     <Badge value={b.status} />
                                 </div>
-                                <p className="mt-0.5 text-sm font-bold text-slate-800">{b.customer?.name} · {b.bike?.name}</p>
+                                <p className="mt-0.5 flex items-center gap-2 text-sm font-bold text-slate-800"><VehicleBadge type={b.vehicle_type ?? b.bike?.vehicle_type} /> {b.customer?.name} · {b.bike?.name}</p>
                                 <p className="text-xs font-semibold text-slate-400">{fmtDT(b.starts_at)} → {fmtDT(b.ends_at)} · {inr(b.total_amount)}</p>
                                 <Link href={`/bookings/${b.id}/receipt`} className="mt-1 inline-flex items-center gap-1 text-xs font-bold text-blue-700"><Printer className="h-3 w-3" /> Print receipt</Link>
                             </li>

@@ -4,11 +4,15 @@ use App\Http\Controllers\Auth\AuthController;
 use App\Http\Controllers\BookingPanelController;
 use App\Http\Controllers\CustomerController;
 use App\Http\Controllers\GpsController;
+use App\Http\Controllers\MarketplaceController;
+use App\Http\Controllers\MarketplacePanelController;
 use App\Http\Controllers\OperationsController;
 use App\Http\Controllers\PanelController;
 use App\Http\Controllers\PublicController;
 use App\Http\Controllers\PushController;
 use App\Http\Controllers\ReportsController;
+use App\Http\Controllers\ServicingController;
+use App\Http\Controllers\SparePartsController;
 use App\Http\Controllers\TripController;
 use Illuminate\Support\Facades\Route;
 
@@ -16,14 +20,58 @@ use Illuminate\Support\Facades\Route;
 Route::get('/', [PublicController::class,'home'])->name('home');
 // Phase 6 SEO: city landing pages + dynamic sitemap/robots
 Route::get('/bike-rental/{slug}', [PublicController::class,'city'])->name('city');
+// Phase 8 car rental: same engine, car URLs.
+Route::get('/car-rental/{slug}', [PublicController::class,'city'])->defaults('vehicle','car')->name('city.car');
 Route::get('/sitemap.xml', [PublicController::class,'sitemap']);
 Route::get('/robots.txt', [PublicController::class,'robots']);
 Route::get('/bikes/{bike}', [PublicController::class,'bike'])->name('bikes.public.show');
+Route::get('/cars/{bike}', [PublicController::class,'bike'])->name('cars.public.show');
+// Phase 7: Book a Service page is public to browse packages/stores; login to book.
+Route::get('/book-service', [ServicingController::class,'bookService'])->name('service.book');
 // Booking page is public to view the quote; login is required only to complete checkout.
 Route::get('/bikes/{bike}/book', [CustomerController::class,'checkout'])->name('bikes.book');
+Route::get('/cars/{bike}/book', [CustomerController::class,'checkout'])->name('cars.book');
 Route::post('/webhooks/razorpay', [CustomerController::class,'razorpayWebhook']);
 // GPS provider webhook (HMAC signature verified, no session)
 Route::post('/webhooks/gps', [GpsController::class,'webhook']);
+
+
+// Phase 9 buy/sell marketplace (OLX-style) — browse public, login to sell/offer/chat
+Route::get('/buy', [MarketplaceController::class,'index'])->name('marketplace.index');
+Route::get('/buy/{listing}', [MarketplaceController::class,'show'])->name('marketplace.show');
+Route::middleware(['auth','role:customer,vendor,superadmin,store_manager'])->group(function () {
+    Route::post('/buy/{listing}/favourite', [MarketplaceController::class,'toggleFavourite']);
+    Route::post('/buy/{listing}/report', [MarketplaceController::class,'report'])->middleware('throttle:20,1');
+    Route::post('/buy/{listing}/offers', [MarketplaceController::class,'makeOffer'])->middleware('throttle:30,1');
+    Route::post('/buy/{listing}/chat', [MarketplaceController::class,'startChat']);
+    Route::get('/sell', [MarketplaceController::class,'sellForm'])->name('marketplace.sell');
+    Route::post('/sell', [MarketplaceController::class,'storeListing'])->middleware('throttle:20,1');
+    Route::get('/my/listings', [MarketplaceController::class,'myListings']);
+    Route::get('/my/listings/{listing}/edit', [MarketplaceController::class,'editListing']);
+    Route::put('/my/listings/{listing}', [MarketplaceController::class,'updateListing']);
+    Route::post('/my/listings/{listing}', [MarketplaceController::class,'updateListing']);
+    Route::post('/my/listings/{listing}/submit', [MarketplaceController::class,'submitListing']);
+    Route::post('/my/listings/{listing}/renew', [MarketplaceController::class,'renewListing']);
+    Route::post('/my/listings/{listing}/mark-sold', [MarketplaceController::class,'markSold']);
+    Route::delete('/my/listings/{listing}', [MarketplaceController::class,'destroyListing']);
+    Route::get('/my/offers', [MarketplaceController::class,'myOffers']);
+    Route::post('/my/offers/{offer}/accept', [MarketplaceController::class,'acceptOffer']);
+    Route::post('/my/offers/{offer}/reject', [MarketplaceController::class,'rejectOffer']);
+    Route::post('/my/offers/{offer}/counter', [MarketplaceController::class,'counterOffer']);
+    Route::post('/my/offers/{offer}/accept-counter', [MarketplaceController::class,'acceptCounter']);
+    Route::post('/my/offers/{offer}/withdraw', [MarketplaceController::class,'withdrawOffer']);
+    Route::get('/my/deals', [MarketplaceController::class,'myDeals']);
+    Route::get('/my/deals/{deal}', [MarketplaceController::class,'showDeal']);
+    Route::post('/my/deals/{deal}/meeting', [MarketplaceController::class,'dealMeeting']);
+    Route::post('/my/deals/{deal}/token', [MarketplaceController::class,'dealToken']);
+    Route::post('/my/deals/{deal}/confirm-complete', [MarketplaceController::class,'dealConfirmComplete']);
+    Route::post('/my/deals/{deal}/cancel', [MarketplaceController::class,'dealCancel']);
+    Route::post('/my/deals/{deal}/review', [MarketplaceController::class,'dealReview']);
+    Route::get('/my/chats', [MarketplaceController::class,'conversations']);
+    Route::get('/my/chats/{conversation}', [MarketplaceController::class,'showConversation']);
+    Route::post('/my/chats/{conversation}/messages', [MarketplaceController::class,'sendMessage'])->middleware('throttle:60,1');
+    Route::post('/my/chats/{conversation}/block', [MarketplaceController::class,'blockUser']);
+});
 
 // Auth
 Route::middleware('guest')->group(function () {
@@ -39,6 +87,7 @@ Route::get('/dashboard', fn() => redirect(auth()->user()->homePath()))->middlewa
 Route::middleware(['auth','role:customer'])->group(function () {
     Route::get('/my', fn() => redirect('/my/bookings'));
     Route::post('/bikes/{bike}/book', [CustomerController::class,'storeBooking'])->middleware('throttle:20,1');
+    Route::post('/cars/{bike}/book', [CustomerController::class,'storeBooking'])->middleware('throttle:20,1');
     Route::get('/my/bookings', [CustomerController::class,'myBookings'])->name('customer.bookings');
     Route::get('/my/bookings/{booking}', [CustomerController::class,'myBooking']);
     Route::post('/my/bookings/{booking}/cancel', [CustomerController::class,'cancelBooking']);
@@ -48,6 +97,12 @@ Route::middleware(['auth','role:customer'])->group(function () {
     Route::post('/my/bookings/{booking}/trip/end', [TripController::class,'customerEnd']);
     Route::post('/my/bookings/{booking}/extension', [TripController::class,'customerRequestExtension']);
     Route::get('/my/bookings/{booking}/location', [GpsController::class,'customerLocation']);
+    Route::post('/book-service', [ServicingController::class,'storeServiceBooking'])->middleware('throttle:20,1');
+    Route::get('/my/services', [ServicingController::class,'myServices'])->name('customer.services');
+    Route::get('/my/services/{job}', [ServicingController::class,'myService']);
+    Route::post('/my/services/{job}/approve-estimate', [ServicingController::class,'approveEstimateCustomer']);
+    Route::post('/my/services/{job}/reject-estimate', [ServicingController::class,'rejectEstimateCustomer']);
+    Route::get('/my/services/{job}/invoice', [ServicingController::class,'myServiceInvoice']);
     Route::get('/my/profile', [CustomerController::class,'profile']);
     Route::put('/my/profile', [CustomerController::class,'updateProfile']);
     Route::get('/my/documents', [CustomerController::class,'documents']);
@@ -81,6 +136,7 @@ Route::middleware(['auth','role:superadmin'])->prefix('admin')->group(function (
     Route::delete('/categories/{category}', [AdminController::class,'destroyCategory']);
     // Superadmin parity: full bike CRUD in any store, same as vendor
     Route::get('/bikes', [PanelController::class,'bikes']);
+    Route::get('/cars', fn() => redirect('/admin/bikes?vehicle_type=car'));
     Route::get('/bikes/create', [PanelController::class,'createBike']);
     Route::post('/bikes', [PanelController::class,'storeBike']);
     Route::get('/bikes/{bike}', [PanelController::class,'showBike']);
@@ -124,6 +180,39 @@ Route::middleware(['auth','role:superadmin'])->prefix('admin')->group(function (
     Route::get('/reports', [ReportsController::class,'index']);
     Route::get('/reports/export', [ReportsController::class,'export']);
     Route::get('/new-bookings', [PushController::class,'newBookings'])->middleware('throttle:120,1');
+    // Phase 7 servicing + spare parts (superadmin, all stores)
+    Route::get('/servicing', [ServicingController::class,'index']);
+    Route::post('/servicing/packages', [ServicingController::class,'storePackage']);
+    Route::put('/servicing/packages/{package}', [ServicingController::class,'updatePackage']);
+    Route::delete('/servicing/packages/{package}', [ServicingController::class,'destroyPackage']);
+    Route::get('/job-cards', [ServicingController::class,'jobs']);
+    Route::post('/job-cards', [ServicingController::class,'storeJob']);
+    Route::get('/job-cards/{job}', [ServicingController::class,'showJob']);
+    Route::post('/job-cards/{job}/transition', [ServicingController::class,'transition']);
+    Route::post('/job-cards/{job}/mechanic', [ServicingController::class,'assignMechanic']);
+    Route::post('/job-cards/{job}/items', [ServicingController::class,'addItem']);
+    Route::delete('/job-cards/{job}/items/{item}', [ServicingController::class,'removeItem']);
+    Route::post('/job-cards/{job}/approve-estimate', [ServicingController::class,'approveEstimateCounter']);
+    Route::post('/job-cards/{job}/payment', [ServicingController::class,'recordPayment']);
+    Route::get('/job-cards/{job}/invoice', [ServicingController::class,'jobInvoice']);
+    Route::post('/bikes/{bike}/send-to-service', [ServicingController::class,'sendBikeToService']);
+    Route::get('/spare-parts', [SparePartsController::class,'index']);
+    Route::post('/spare-parts', [SparePartsController::class,'store']);
+    Route::put('/spare-parts/{part}', [SparePartsController::class,'update']);
+    Route::delete('/spare-parts/{part}', [SparePartsController::class,'destroy']);
+    Route::post('/spare-parts/{part}/stock-in', [SparePartsController::class,'stockIn']);
+    Route::post('/spare-parts/{part}/adjust', [SparePartsController::class,'adjust']);
+    Route::get('/part-sales', [SparePartsController::class,'sales']);
+    Route::post('/part-sales', [SparePartsController::class,'storeSale']);
+    Route::get('/part-sales/{sale}/invoice', [SparePartsController::class,'saleInvoice']);
+    // Phase 9 marketplace moderation (superadmin)
+    Route::get('/marketplace', [MarketplacePanelController::class,'index']);
+    Route::post('/marketplace/listings/{listing}/approve', [MarketplacePanelController::class,'approve']);
+    Route::post('/marketplace/listings/{listing}/reject', [MarketplacePanelController::class,'reject']);
+    Route::post('/marketplace/listings/{listing}/feature', [MarketplacePanelController::class,'feature']);
+    Route::post('/marketplace/listings/{listing}/fee', [MarketplacePanelController::class,'recordFee']);
+    Route::post('/marketplace/reports/{report}/resolve', [MarketplacePanelController::class,'resolveReport']);
+    Route::post('/marketplace/settings', [MarketplacePanelController::class,'updateSettings']);
     Route::get('/settings', [AdminController::class,'settings']);
     Route::put('/settings', [AdminController::class,'updateSettings']);
 });
@@ -138,10 +227,12 @@ Route::middleware(['auth','role:vendor,store_manager,delivery_staff'])->prefix('
     Route::get('/earnings/export', [OperationsController::class,'exportEarnings']);
     Route::get('/reports', [ReportsController::class,'index']);
     Route::get('/reports/export', [ReportsController::class,'export']);
+    Route::get('/marketplace', [MarketplacePanelController::class,'index']);
     Route::get('/new-bookings', [PushController::class,'newBookings'])->middleware('throttle:120,1');
     Route::get('/stores', [PanelController::class,'stores']);
     Route::put('/stores/{store}', [PanelController::class,'updateStore']);
     Route::get('/categories', [PanelController::class,'categories']);
+    Route::get('/cars', fn() => redirect('/panel/bikes?vehicle_type=car'));
     Route::get('/bikes', [PanelController::class,'bikes']);
     Route::get('/bikes/create', [PanelController::class,'createBike']);
     Route::post('/bikes', [PanelController::class,'storeBike']);
@@ -177,5 +268,30 @@ Route::middleware(['auth','role:vendor,store_manager,delivery_staff'])->prefix('
     Route::post('/bookings/{booking}/extensions/{extension}/approve', [TripController::class,'approveExtension']);
     Route::post('/bookings/{booking}/extensions/{extension}/reject', [TripController::class,'rejectExtension']);
     Route::post('/bookings/{booking}/extend', [TripController::class,'extendDirectly']);
+    // Phase 7 servicing + spare parts (vendor/manager, own stores)
+    Route::get('/servicing', [ServicingController::class,'index']);
+    Route::post('/servicing/packages', [ServicingController::class,'storePackage']);
+    Route::put('/servicing/packages/{package}', [ServicingController::class,'updatePackage']);
+    Route::delete('/servicing/packages/{package}', [ServicingController::class,'destroyPackage']);
+    Route::get('/job-cards', [ServicingController::class,'jobs']);
+    Route::post('/job-cards', [ServicingController::class,'storeJob']);
+    Route::get('/job-cards/{job}', [ServicingController::class,'showJob']);
+    Route::post('/job-cards/{job}/transition', [ServicingController::class,'transition']);
+    Route::post('/job-cards/{job}/mechanic', [ServicingController::class,'assignMechanic']);
+    Route::post('/job-cards/{job}/items', [ServicingController::class,'addItem']);
+    Route::delete('/job-cards/{job}/items/{item}', [ServicingController::class,'removeItem']);
+    Route::post('/job-cards/{job}/approve-estimate', [ServicingController::class,'approveEstimateCounter']);
+    Route::post('/job-cards/{job}/payment', [ServicingController::class,'recordPayment']);
+    Route::get('/job-cards/{job}/invoice', [ServicingController::class,'jobInvoice']);
+    Route::post('/bikes/{bike}/send-to-service', [ServicingController::class,'sendBikeToService']);
+    Route::get('/spare-parts', [SparePartsController::class,'index']);
+    Route::post('/spare-parts', [SparePartsController::class,'store']);
+    Route::put('/spare-parts/{part}', [SparePartsController::class,'update']);
+    Route::delete('/spare-parts/{part}', [SparePartsController::class,'destroy']);
+    Route::post('/spare-parts/{part}/stock-in', [SparePartsController::class,'stockIn']);
+    Route::post('/spare-parts/{part}/adjust', [SparePartsController::class,'adjust']);
+    Route::get('/part-sales', [SparePartsController::class,'sales']);
+    Route::post('/part-sales', [SparePartsController::class,'storeSale']);
+    Route::get('/part-sales/{sale}/invoice', [SparePartsController::class,'saleInvoice']);
     });
 });

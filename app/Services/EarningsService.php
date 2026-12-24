@@ -6,7 +6,8 @@ use Illuminate\Support\Carbon;
 
 /**
  * Earnings recognition: bookings confirmed or beyond (pending/cancelled/rejected
- * excluded), dated by trip start. Gross = rent + delivery + extra hours + damage
+ * excluded), dated by trip start. Gross = rent + driver + delivery + extra hours
+ * + extra km + damage
  * - early-return refund. Deposit refunds are reported (refunds_paid) but are not
  * an expense — the deposit was never income. Commission on gross.
  */
@@ -34,17 +35,21 @@ class EarningsService {
     public function summary(?int $vendorId, ?array $range = null, ?array $storeIds = null, ?float $commissionPercent = null): array {
         $q = $this->query($vendorId, $range, $storeIds);
         $rent = (float)(clone $q)->sum('rent_amount');
+        $driver = (float)(clone $q)->sum('driver_charge');
         $delivery = (float)(clone $q)->sum('delivery_charge');
         $extra = (float)(clone $q)->sum('extra_hours_amount');
+        $extraKm = (float)(clone $q)->sum('extra_km_amount');
         $damage = (float)(clone $q)->sum('damage_amount');
         $early = (float)(clone $q)->sum('early_return_refund');
-        $gross = round($rent + $delivery + $extra + $damage - $early, 2);
+        $gross = round($rent + $driver + $delivery + $extra + $extraKm + $damage - $early, 2);
         $pct = $commissionPercent ?? ($vendorId ? (Vendor::find($vendorId)?->effectiveCommissionPercent() ?? 10) : null);
         $commission = $pct === null ? null : round($gross * $pct / 100, 2);
         return [
             'bookings' => (clone $q)->count(),
-            'rental_income' => round($rent,2), 'delivery_income' => round($delivery,2),
-            'extra_hours_income' => round($extra,2), 'damage_deductions' => round($damage,2),
+            'rental_income' => round($rent,2), 'driver_income' => round($driver,2),
+            'delivery_income' => round($delivery,2),
+            'extra_hours_income' => round($extra,2), 'extra_km_income' => round($extraKm,2),
+            'damage_deductions' => round($damage,2),
             'early_return_refunds' => round($early,2),
             'refunds_paid' => round((float)(clone $q)->whereIn('status',['settled','completed'])->sum('refund_amount'),2),
             'gross' => $gross, 'commission_percent' => $pct, 'commission' => $commission,
@@ -69,10 +74,12 @@ class EarningsService {
         foreach ($rows as $b) {
             [$key,$label] = match($by) {
                 'store' => [$b->store_id, ($b->store?->name ?? 'Store').' · '.($b->store?->city ?? '')],
-                'bike' => [$b->bike_id, ($b->bike?->name ?? 'Bike').' · '.($b->bike?->registration_number ?? '')],
+                'bike' => [$b->bike_id, ($b->bike?->name ?? 'Vehicle').' · '.($b->bike?->registration_number ?? '')],
+                'vehicle_type' => [$b->vehicle_type ?? 'bike', ($b->vehicle_type ?? 'bike') === 'car' ? 'Cars' : 'Bikes'],
                 default => [$b->bike?->category_id ?? 0, $b->bike?->category?->name ?? 'Category'],
             };
-            $gross = (float)$b->rent_amount + (float)$b->delivery_charge + (float)$b->extra_hours_amount
+            $gross = (float)$b->rent_amount + (float)$b->driver_charge + (float)$b->delivery_charge
+                   + (float)$b->extra_hours_amount + (float)$b->extra_km_amount
                    + (float)$b->damage_amount - (float)$b->early_return_refund;
             $groups[$key] ??= ['label'=>$label,'bookings'=>0,'gross'=>0.0];
             $groups[$key]['bookings']++; $groups[$key]['gross'] = round($groups[$key]['gross'] + $gross, 2);

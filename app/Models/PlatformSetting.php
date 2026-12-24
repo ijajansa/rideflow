@@ -14,7 +14,11 @@ class PlatformSetting extends Model {
             // Phase 5 GPS (provider secrets live in SECRET_KEYS, encrypted at rest)
             'gps_provider_name'=>'', 'gps_api_base_url'=>'', 'gps_simulator_mode'=>'1',
             'gps_overspeed_kmh'=>'80', 'gps_offline_minutes'=>'60',
-            'gps_customer_location_visible'=>'1'];
+            'gps_customer_location_visible'=>'1',
+            // Phase 9 buy/sell marketplace
+            'marketplace_auto_approve'=>'0', 'marketplace_listing_days'=>'30',
+            'marketplace_listing_fee'=>'0', 'marketplace_featured_fee'=>'499',
+            'marketplace_commission_percent'=>'0', 'marketplace_offer_expiry_days'=>'3'];
     }
     public static function allSettings(): array {
         $saved = Schema::hasTable('platform_settings') ? static::pluck('value','key')->all() : [];

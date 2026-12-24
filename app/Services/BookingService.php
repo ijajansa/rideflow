@@ -15,8 +15,15 @@ class BookingService {
 
     public function settings(): array { return PlatformSetting::allSettings(); }
 
-    /** Validate window + return quote breakup incl. delivery & deposit. */
-    public function quote(Bike $bike, Carbon $start, Carbon $end, string $deliveryType): array {
+    /** Billed days for driver charge / included km: ceil(hours/24), minimum 1. */
+    public static function billedDays(int $hours): int { return max(1, (int) ceil($hours / 24)); }
+
+    /**
+     * Validate window + return quote breakup incl. delivery, driver & deposit.
+     * Phase 8: with-driver charge (per billed day) and the included-km limit
+     * come from the vehicle's rental terms (vehicle override ?? category).
+     */
+    public function quote(Bike $bike, Carbon $start, Carbon $end, string $deliveryType, string $driverOption = 'self_drive'): array {
         $s = $this->settings();
         $maxDays = max(1, (int) $s['max_booking_days']);
         if ($end->lte($start)) throw ValidationException::withMessages(['ends_at' => 'End date/time must be after the start.']);
@@ -24,8 +31,19 @@ class BookingService {
         if ($hours > $maxDays * 24) throw ValidationException::withMessages(['ends_at' => "Maximum booking is {$maxDays} days (1 month)."]);
         $q = $this->pricing->quote($bike->category, $hours);
         $delivery = $deliveryType === 'delivery' ? (float) $bike->store->delivery_charge : 0.0;
+        $terms = $bike->rental_terms;
+        $days = self::billedDays($hours);
+        if ($driverOption === 'with_driver' && !$terms['driver_available']) {
+            throw ValidationException::withMessages(['driver_option' => 'A driver is not available for this vehicle — please choose self-drive.']);
+        }
+        $driverCharge = $driverOption === 'with_driver' ? round($days * $terms['driver_charge_per_day'], 2) : 0.0;
         return [...$q, 'delivery_charge' => round($delivery, 2),
-            'total' => round($q['rent'] + $q['deposit'] + $delivery, 2)];
+            'driver_option' => $driverOption, 'driver_charge' => $driverCharge,
+            'driver_charge_per_day' => $terms['driver_charge_per_day'], 'driver_available' => $terms['driver_available'],
+            'billed_days' => $days,
+            'km_per_day' => $terms['km_per_day'], 'extra_km_charge' => $terms['extra_km_charge'],
+            'included_km' => $terms['km_per_day'] !== null ? $days * (int) $terms['km_per_day'] : null,
+            'total' => round($q['rent'] + $q['deposit'] + $delivery + $driverCharge, 2)];
     }
 
     public function isAvailable(Bike $bike, Carbon $start, Carbon $end, ?int $ignoreBookingId = null): bool {
@@ -54,13 +72,15 @@ class BookingService {
         $start = Carbon::parse($data['starts_at']); $end = Carbon::parse($data['ends_at']);
         $source = $data['source'] ?? 'online';
         if ($start->lt(now()->subMinutes(15))) throw ValidationException::withMessages(['starts_at' => 'Start date/time cannot be in the past.']);
-        $quote = $this->quote($bike, $start, $end, $data['delivery_type'] ?? 'pickup');
+        $quote = $this->quote($bike, $start, $end, $data['delivery_type'] ?? 'pickup', $data['driver_option'] ?? 'self_drive');
 
         return DB::transaction(function () use ($customer, $bike, $data, $start, $end, $quote, $source, $createdBy) {
             // Lock bike row so two checkouts cannot race the same window.
             Bike::where('id', $bike->id)->lockForUpdate()->first();
             if (!$this->isAvailable($bike, $start, $end)) {
-                throw ValidationException::withMessages(['starts_at' => 'Sorry — this bike was just booked for part of that window by another rider. Please pick different dates or another bike.']);
+                throw ValidationException::withMessages(['starts_at' => $bike->vehicle_type === 'car'
+                    ? 'Sorry — this car was just booked for part of that window by another customer. Please pick different dates or another car.'
+                    : 'Sorry — this bike was just booked for part of that window by another rider. Please pick different dates or another bike.']);
             }
             $method = $data['payment_method'] ?? 'pay_at_store';
             $paidNow = in_array($method, ['test','cash','card','upi'], true);
@@ -73,6 +93,10 @@ class BookingService {
                 'starts_at' => $start, 'ends_at' => $end, 'duration_hours' => $quote['duration_hours'],
                 'price_breakdown' => $quote['breakdown'],
                 'rent_amount' => $quote['rent'], 'deposit_amount' => $quote['deposit'],
+                'vehicle_type' => $bike->vehicle_type ?? 'bike',
+                'driver_option' => $quote['driver_option'], 'driver_charge' => $quote['driver_charge'],
+                'km_per_day' => $quote['km_per_day'], 'extra_km_charge' => $quote['extra_km_charge'],
+                'included_km' => $quote['included_km'],
                 'delivery_type' => $data['delivery_type'] ?? 'pickup',
                 'delivery_charge' => $quote['delivery_charge'],
                 'delivery_address' => $data['delivery_address'] ?? null,
@@ -108,7 +132,7 @@ class BookingService {
         $freeHours = max(0, (int) ($s['cancel_free_hours'] ?? 24));
         $percent = max(0, min(100, (float) ($s['cancel_charge_percent'] ?? 20)));
         $hoursToStart = now()->diffInMinutes($booking->starts_at, false) / 60;
-        $charge = $hoursToStart >= $freeHours ? 0.0 : round((float) $booking->rent_amount * $percent / 100, 2);
+        $charge = $hoursToStart >= $freeHours ? 0.0 : round(((float) $booking->rent_amount + (float) $booking->driver_charge) * $percent / 100, 2);
         $refund = max(0, round((float) $booking->amount_paid - $charge, 2));
         \App\Models\DeliveryTask::where('booking_id',$booking->id)->whereIn('status',['scheduled','out_for_delivery'])->update(['status'=>'cancelled']);
         $booking->update(['status' => 'cancelled', 'cancelled_at' => now(),

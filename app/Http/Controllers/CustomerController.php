@@ -27,14 +27,15 @@ class CustomerController extends Controller {
         $start = $r->query('starts_at') ? Carbon::parse($r->query('starts_at')) : now()->addDay()->setTime(10, 0);
         $end = $r->query('ends_at') ? Carbon::parse($r->query('ends_at')) : $start->copy()->addDay();
         $delivery = $r->query('delivery_type') === 'delivery' ? 'delivery' : 'pickup';
+        $driverOption = $r->query('driver_option') === 'with_driver' ? 'with_driver' : 'self_drive';
         $quote = null; $quoteError = null; $available = null;
-        try { $quote = $svc->quote($bike, $start, $end, $delivery); $available = $svc->isAvailable($bike, $start, $end); }
+        try { $quote = $svc->quote($bike, $start, $end, $delivery, $driverOption); $available = $svc->isAvailable($bike, $start, $end); }
         catch (ValidationException $e) { $quoteError = collect($e->errors())->flatten()->first(); }
         $user = $r->user();
         return Inertia::render('public/checkout', [
             'bike' => $bike, 'quote' => $quote, 'quoteError' => $quoteError, 'available' => $available,
             'blocked' => $svc->blockedRanges($bike),
-            'initial' => ['starts_at' => $start->format('Y-m-d\TH:i'), 'ends_at' => $end->format('Y-m-d\TH:i'), 'delivery_type' => $delivery],
+            'initial' => ['starts_at' => $start->format('Y-m-d\TH:i'), 'ends_at' => $end->format('Y-m-d\TH:i'), 'delivery_type' => $delivery, 'driver_option' => $driverOption],
             'documents' => $user ? $user->documents()->get() : [],
             'hasDocuments' => $user ? $user->hasRequiredDocuments() : false,
             'razorpay' => ['configured' => (bool) config('services.razorpay.key'), 'key' => config('services.razorpay.key')],
@@ -47,13 +48,14 @@ class CustomerController extends Controller {
         $data = $r->validate([
             'starts_at' => 'required|date', 'ends_at' => 'required|date|after:starts_at',
             'delivery_type' => 'required|in:pickup,delivery',
+            'driver_option' => 'nullable|in:self_drive,with_driver',
             'delivery_address' => 'required_if:delivery_type,delivery|nullable|string|max:500',
             'delivery_pincode' => 'required_if:delivery_type,delivery|nullable|string|max:12',
             'payment_method' => 'required|in:test,pay_at_store,razorpay',
             'notes' => 'nullable|string|max:500',
         ]);
         if (!$user->hasRequiredDocuments()) {
-            return redirect('/my/documents?intended='.urlencode('/bikes/'.$bike->id.'/book'))
+            return redirect('/my/documents?intended='.urlencode(($bike->vehicle_type === 'car' ? '/cars/' : '/bikes/').$bike->id.'/book'))
                 ->with('error', 'Please upload your Aadhaar card and driving licence before completing the booking.');
         }
         if ($data['payment_method'] === 'razorpay' && !config('services.razorpay.key')) {
@@ -65,7 +67,10 @@ class CustomerController extends Controller {
         return redirect('/my/bookings/'.$booking->id)
             ->with('booking_success', [
                 'booking_id' => $booking->id, 'booking_code' => $booking->booking_code,
-                'bike' => $booking->bike->name, 'store' => $booking->store->name, 'city' => $booking->store->city,
+                'bike' => $booking->bike->name, 'vehicle_type' => $booking->vehicle_type,
+                'driver_option' => $booking->driver_option, 'driver_charge' => (float) $booking->driver_charge,
+                'included_km' => $booking->included_km,
+                'store' => $booking->store->name, 'city' => $booking->store->city,
                 'starts_at' => $booking->starts_at->toIso8601String(), 'ends_at' => $booking->ends_at->toIso8601String(),
                 'delivery_type' => $booking->delivery_type, 'total' => (float) $booking->total_amount,
                 'status' => $booking->status,
@@ -96,14 +101,16 @@ class CustomerController extends Controller {
     // ---- My bookings (frontend) ----
     public function myBookings(Request $r) {
         $tab = $r->query('tab', 'upcoming');
+        $vehicle = in_array($r->query('vehicle'), ['bike','car'], true) ? $r->query('vehicle') : 'all';
         $bookings = Booking::where('customer_id', $r->user()->id)->with(['bike.category','store:id,name,city'])
+            ->when($vehicle !== 'all', fn($q) => $q->where('vehicle_type', $vehicle))
             ->when($tab === 'upcoming', fn($q) => $q->where(fn($w) => $w->where('status','on_trip')->orWhere(fn($x) => $x->whereIn('status',['pending','confirmed'])->where('ends_at','>',now()))))
             ->when($tab === 'past', fn($q) => $q->where(fn($w) => $w->whereIn('status', ['returned','settled','completed'])
                 ->orWhere(fn($x) => $x->whereIn('status', ['pending','confirmed'])->where('ends_at', '<=', now()))))
             ->when($tab === 'cancelled', fn($q) => $q->whereIn('status', ['cancelled','rejected']))
             ->newestFirst() // newest booking first, every tab
             ->paginate(10)->withQueryString();
-        return Inertia::render('customer/bookings', ['bookings' => $bookings, 'tab' => $tab,
+        return Inertia::render('customer/bookings', ['bookings' => $bookings, 'tab' => $tab, 'vehicle' => $vehicle,
             'counts' => [
                 'upcoming' => Booking::where('customer_id', $r->user()->id)->where(fn($w) => $w->where('status','on_trip')->orWhere(fn($x) => $x->whereIn('status',['pending','confirmed'])->where('ends_at','>',now())))->count(),
                 'past' => Booking::where('customer_id', $r->user()->id)->where(fn($w) => $w->whereIn('status',['returned','settled','completed'])->orWhere(fn($x)=>$x->whereIn('status',['pending','confirmed'])->where('ends_at','<=',now())))->count(),

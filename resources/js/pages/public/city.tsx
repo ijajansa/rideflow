@@ -11,13 +11,15 @@ const cityImages: Record<string, string> = {
 };
 
 interface CityProps {
-    city: string; slug: string; bikes: Paginator<Bike>; stores: Store[];
+    city: string; slug: string; vehicle?: 'bike'|'car'; bikes: Paginator<Bike>; stores: Store[];
     categories: Category[]; faqs: [string, string][];
     otherCities: { city: string; slug: string }[];
     stats: { bikes: number; available: number; stores: number; from_hourly: number; from_daily: number };
 }
 
-export default function CityPage({ city, slug, bikes, stores, categories, faqs, otherCities, stats }: CityProps) {
+export default function CityPage({ city, slug, vehicle = 'bike', bikes, stores, categories, faqs, otherCities, stats }: CityProps) {
+    const isCar = vehicle === 'car'; const noun = isCar ? 'car' : 'bike'; const nouns = isCar ? 'cars' : 'bikes';
+    const prefix = isCar ? 'car-rental' : 'bike-rental';
     const { settings } = usePage<SharedProps>().props;
     const origin = typeof window !== 'undefined' ? window.location.origin : '';
     const jsonLd = {
@@ -27,7 +29,7 @@ export default function CityPage({ city, slug, bikes, stores, categories, faqs, 
                 '@type': 'BreadcrumbList',
                 itemListElement: [
                     { '@type': 'ListItem', position: 1, name: 'Home', item: `${origin}/` },
-                    { '@type': 'ListItem', position: 2, name: `Bike rental in ${city}`, item: `${origin}/bike-rental/${slug}` },
+                    { '@type': 'ListItem', position: 2, name: `${isCar ? 'Car' : 'Bike'} rental in ${city}`, item: `${origin}/${prefix}/${slug}` },
                 ],
             },
             {
@@ -39,41 +41,41 @@ export default function CityPage({ city, slug, bikes, stores, categories, faqs, 
             },
             {
                 '@type': 'ItemList',
-                name: `Bikes for rent in ${city}`,
+                name: `${isCar ? 'Cars' : 'Bikes'} for rent in ${city}`,
                 itemListElement: bikes.data.slice(0, 10).map((b, i) => ({
-                    '@type': 'ListItem', position: i + 1, name: b.name, url: `${origin}/bikes/${b.id}`,
+                    '@type': 'ListItem', position: i + 1, name: b.name, url: `${origin}/${b.vehicle_type === 'car' ? 'cars' : 'bikes'}/${b.id}`,
                 })),
             },
         ],
     };
-    const description = `Rent a bike in ${city} from ${inr(stats.from_hourly)}/hour or ${inr(stats.from_daily)}/day. ${stats.bikes} bikes from ${stats.stores} verified local store${stats.stores === 1 ? '' : 's'} — scooters, commuters, sports, cruisers and electrics with refundable deposit and doorstep delivery.`;
+    const description = `Rent a ${noun} in ${city} from ${inr(stats.from_hourly)}/hour or ${inr(stats.from_daily)}/day. ${stats.bikes} ${nouns} from ${stats.stores} verified local store${stats.stores === 1 ? '' : 's'} with refundable deposit and doorstep delivery.`;
 
     return (
         <PublicLayout>
-            <Head title={`Bike rental in ${city} — from ${inr(stats.from_hourly)}/hour`}>
+            <Head title={`${isCar ? 'Car' : 'Bike'} rental in ${city} — from ${inr(stats.from_hourly)}/hour`}>
                 <meta name="description" content={description} />
                 <meta property="og:type" content="website" />
-                <meta property="og:title" content={`Bike rental in ${city} · RideFlow Rentals`} />
+                <meta property="og:title" content={`${isCar ? 'Car' : 'Bike'} rental in ${city} · RideFlow Rentals`} />
                 <meta property="og:description" content={description} />
-                <meta property="og:url" content={`${origin}/bike-rental/${slug}`} />
+                <meta property="og:url" content={`${origin}/${prefix}/${slug}`} />
                 <meta property="og:image" content={`${origin}${cityImages[city] ?? '/images/bikes/default.jpg'}`} />
                 <meta name="twitter:card" content="summary_large_image" />
-                <link rel="canonical" href={`${origin}/bike-rental/${slug}`} />
+                <link rel="canonical" href={`${origin}/${prefix}/${slug}`} />
                 <script type="application/ld+json">{JSON.stringify(jsonLd)}</script>
             </Head>
 
             <section className="relative overflow-hidden bg-[#001233] text-white">
-                <img src={cityImages[city] ?? '/images/bikes/default.jpg'} alt={`Bike rental in ${city}`}
+                <img src={isCar ? '/images/cars/innova.jpg' : (cityImages[city] ?? '/images/bikes/default.jpg')} alt={`${isCar ? 'Car' : 'Bike'} rental in ${city}`}
                     fetchPriority="high" className="absolute inset-0 h-full w-full object-cover object-[72%_center] opacity-90" />
                 <div className="rfx-hero-overlay absolute inset-0" />
                 <div className="rfx-hero-fade absolute inset-0" />
                 <div className="rfx-wrap relative pb-16 pt-14 sm:pt-20 lg:pb-20">
                     <p className="text-sm font-bold text-blue-200">
-                        <Link href="/" className="hover:text-white">Home</Link> <span className="mx-1 text-blue-400">/</span> Bike rental in {city}
+                        <Link href="/" className="hover:text-white">Home</Link> <span className="mx-1 text-blue-400">/</span> {isCar ? 'Car' : 'Bike'} rental in {city}
                     </p>
-                    <h1 className="rfx-h1 mt-4 max-w-3xl">Bike rental in {city}.<br /><span className="rf-han-text-gradient">From {inr(stats.from_hourly)}/hour.</span></h1>
+                    <h1 className="rfx-h1 mt-4 max-w-3xl">{isCar ? 'Car' : 'Bike'} rental in {city}.<br /><span className="rf-han-text-gradient">From {inr(stats.from_hourly)}/hour.</span></h1>
                     <p className="mt-5 max-w-xl text-base leading-relaxed text-blue-100/90 sm:text-lg">
-                        {stats.available} of {stats.bikes} bikes available now from {stats.stores} verified local
+                        {stats.available} of {stats.bikes} {nouns} available now from {stats.stores} verified local
                         store{stats.stores === 1 ? '' : 's'} in {city}. Rent by the hour, day or week — best-price
                         billing, refundable deposit, helmet included.
                     </p>
@@ -89,20 +91,20 @@ export default function CityPage({ city, slug, bikes, stores, categories, faqs, 
                 <div className="flex flex-wrap items-end justify-between gap-3">
                     <div>
                         <p className="rfx-eyebrow bg-blue-50 text-[#0047ab]">{city} fleet</p>
-                        <h2 className="rfx-h2 mt-3">Bikes available in {city}</h2>
+                        <h2 className="rfx-h2 mt-3">{isCar ? 'Cars' : 'Bikes'} available in {city}</h2>
                     </div>
-                    <Link href={`/?city=${encodeURIComponent(city)}#bikes`} className="rfx-btn rfx-btn-outline !py-2.5">
+                    <Link href={`/?vehicle=${vehicle}&city=${encodeURIComponent(city)}#bikes`} className="rfx-btn rfx-btn-outline !py-2.5">
                         Search with dates <ArrowRight className="h-4 w-4" />
                     </Link>
                 </div>
                 {bikes.data.length === 0 ? (
-                    <div className="rfx-card mt-6"><Empty text={`No bikes listed in ${city} yet — check another city.`} /></div>
+                    <div className="rfx-card mt-6"><Empty text={`No ${nouns} listed in ${city} yet — check another city.`} /></div>
                 ) : (
                     <div className="mt-6 grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
                         {bikes.data.map((b) => <BikeCard key={b.id} bike={b} />)}
                     </div>
                 )}
-                <div className="rfx-card mt-6"><Pagination paginator={bikes} label="bikes" /></div>
+                <div className="rfx-card mt-6"><Pagination paginator={bikes} label={nouns} /></div>
             </section>
 
             <section className="rfx-wrap grid gap-5 pt-16 lg:grid-cols-2">
@@ -138,7 +140,7 @@ export default function CityPage({ city, slug, bikes, stores, categories, faqs, 
                         <thead><tr><th className="rf-th">Category</th><th className="rf-th">Hourly</th><th className="rf-th">Daily</th><th className="rf-th">Weekly</th><th className="rf-th">Deposit</th></tr></thead>
                         <tbody>{categories.map((c) => (
                             <tr key={c.id}>
-                                <td className="rf-td font-black text-slate-800">{c.name}</td>
+                                <td className="rf-td font-black text-slate-800">{c.name}{c.km_per_day ? <span className="block text-xs font-bold text-[#0047ab]">{c.km_per_day} km/day included{c.driver_available ? ` · driver ${inr(c.driver_charge_per_day)}/day` : ''}</span> : null}</td>
                                 <td className="rf-td">{inr(c.hourly_price)}</td>
                                 <td className="rf-td font-bold">{inr(c.daily_price)}</td>
                                 <td className="rf-td font-bold text-[#0047ab]">{inr(c.weekly_price)}</td>
@@ -151,7 +153,7 @@ export default function CityPage({ city, slug, bikes, stores, categories, faqs, 
 
             <section className="rfx-wrap pt-16">
                 <p className="rfx-eyebrow bg-blue-50 text-[#0047ab]">FAQs</p>
-                <h2 className="rfx-h2 mt-3">Renting a bike in {city}, answered</h2>
+                <h2 className="rfx-h2 mt-3">Renting a {noun} in {city}, answered</h2>
                 <div className="mt-6 grid gap-3 lg:grid-cols-2">
                     {faqs.map(([q, a]) => (
                         <details key={q} className="rfx-card group h-fit px-6 py-5">
@@ -170,9 +172,9 @@ export default function CityPage({ city, slug, bikes, stores, categories, faqs, 
                     <h2 className="rfx-h2">Also riding in</h2>
                     <div className="mt-5 flex flex-wrap gap-3">
                         {otherCities.map((c) => (
-                            <Link key={c.slug} href={`/bike-rental/${c.slug}`}
+                            <Link key={c.slug} href={`/${prefix}/${c.slug}`}
                                 className="rfx-btn rfx-btn-outline !py-3">
-                                <MapPin className="h-4 w-4 text-[#0047ab]" /> Bike rental in {c.city} <ArrowRight className="h-4 w-4" />
+                                <MapPin className="h-4 w-4 text-[#0047ab]" /> {isCar ? 'Car' : 'Bike'} rental in {c.city} <ArrowRight className="h-4 w-4" />
                             </Link>
                         ))}
                     </div>

@@ -19,7 +19,7 @@ class HandleInertiaRequests extends Middleware {
             'nav' => Schema::hasTable('stores') ? [
                 'cities' => Store::where('is_active', true)->distinct()->orderBy('city')->pluck('city'),
                 'categories' => Schema::hasTable('bike_categories')
-                    ? BikeCategory::where('is_active', true)->orderBy('sort_order')->get(['id','name']) : [],
+                    ? BikeCategory::where('is_active', true)->orderBy('sort_order')->get(['id','name','vehicle_type']) : [],
             ] : ['cities' => [], 'categories' => []],
             'flash' => ['success' => fn () => $request->session()->get('success'), 'error' => fn () => $request->session()->get('error')],
             // Success-popup payload after a customer books (one-shot flash).
